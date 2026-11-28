@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\Fluent\AssertableJson;
 use Tests\TestCase;
 
 class AdministratorAuthenticationTest extends TestCase
@@ -339,7 +340,7 @@ class AdministratorAuthenticationTest extends TestCase
 
     public function test_manual_rule_simulation_uses_the_rule_engine_without_sending_an_alert(): void
     {
-        Setting::query()->where('key', 'rules.strong_drop_requires_gap')->update(['value' => '0']);
+        Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);
         $this->actingAs($this->createAdministrator())
             ->postJson(route('admin.rule-test'), [
                 'home_score' => 0,
@@ -361,11 +362,12 @@ class AdministratorAuthenticationTest extends TestCase
             ->assertJsonPath('decision.convergenceScore', null)
             ->assertJsonPath('simulationOnly', true);
 
-        // Par défaut, le Testeur sans profil suit le même réglage que le scan : écart 1.10 > 0.50, abstention.
-        Setting::query()->where('key', 'rules.strong_drop_requires_gap')->update(['value' => '1']);
+        // Par défaut, le Testeur sans profil suit la même règle que le scan (section 8) : écart 1.10 > 0.50, pari neutre seul.
+        Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '1']);
         $this->postJson(route('admin.rule-test'), ['home_score' => 0, 'away_score' => 0, 'exact_score_odds' => ['0-0' => 7.5, '1-0' => 8.6, '0-1' => 9.8], 'vitality_score' => 61, 'odds_change_percent' => -6])
-            ->assertJsonPath('decision.shouldAlert', false)
-            ->assertJsonPath('decision.rule', null);
+            ->assertJsonPath('decision.selection', null)
+            ->assertJsonPath('decision.options.0.type', 'neutral')
+            ->assertJson(fn (AssertableJson $json) => $json->where('decision.reason', fn (string $reason): bool => str_contains($reason, 'Pari ciblé retiré : écart +1.10 supérieur à 0.50 (F121-G) et score de confiance non calculé'))->etc());
     }
 
     public function test_manual_rule_simulation_rejects_vitality_outside_the_documented_range(): void

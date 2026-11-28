@@ -6,6 +6,8 @@ namespace App\Rules;
  * Ordre de décision appliqué à UNE équipe (complément 2), à partir de l’étape de tendance : forte baisse (F162-Bis),
  * hausse = abstention, écart négatif = critique (F121-E1), écart > seuil = abstention (F121-G), petit écart = haute.
  * Après un but (complément 4), ces étapes sont remplacées par la règle du premier relevé puis de la fenêtre.
+ * Après un but, F162-Bis suit le verrou (annexe v3, section 6) jusqu’au but suivant : seule l’équipe verrouillée peut
+ * recevoir un signal de baisse ; les autres étapes (écart négatif F121-E1, petit écart F121-C…) sont inchangées.
  * Écart = cote du score du prochain but de l’équipe − cote du score actuel.
  */
 final class SideEvaluator
@@ -66,6 +68,14 @@ final class SideEvaluator
             };
         }
 
+        $lock = $input->f162Lock;
+        $lockSignal = $lock !== null && ($lock['signal'] ?? null) === $side && $configuration->isActive('F162-Bis');
+        if ($phase === RuleInput::POST_GOAL_WINDOW && $lock !== null) {
+            return $lockSignal
+                ? $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'], 'post_goal_window')
+                : $abstain('fenêtre après un but : pas de signal F162-Bis pour cette équipe (verrou : '.$lock['label'].')', 'post_goal_window');
+        }
+
         if ($phase === RuleInput::POST_GOAL_WINDOW) {
             $windowChange = $postGoal['change'] ?? null;
 
@@ -83,11 +93,16 @@ final class SideEvaluator
         foreach ($steps as $step) {
             switch ($step) {
                 case 'trend_drop':
+                    if ($lockSignal) {
+                        return $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'], $step);
+                    }
+
                     if (! $trendUsable) {
                         return $abstain('tendance non calculable', $step);
                     }
 
-                    if ($configuration->isActive('F162-Bis') && $change < -$threshold) {
+                    // Après un but, la baisse sur 2 minutes ne donne plus de signal F162-Bis : seul le verrou décide.
+                    if ($lock === null && $configuration->isActive('F162-Bis') && $change < -$threshold) {
                         return $alert(2, 'F162-Bis', 'baisse de plus de '.$this->percent($threshold).' en 2 minutes : le bookmaker a eu une information (F162-Bis)', $step);
                     }
 

@@ -180,18 +180,29 @@ final class ApiFootballOddsProvider implements OddsProvider
             return [];
         }
 
-        // Une seule requête odds/live?bet=36 par minute au plus, quel que soit le nombre d’alertes créées.
+        // Une requête odds/live?bet=36 et une bet=25 par minute au plus, quel que soit le nombre d’alertes : bet 36 ne donne
+        // souvent que la ligne principale, bet 25 (« Match Goals ») d’autres lignes .5 ; les deux sont réunies.
         return Cache::remember('pronofoot.odds.over_lines', 60, function () use ($baseUrl, $apiKey): array {
-            try {
-                $response = Http::acceptJson()
-                    ->timeout((int) config('services.football_api.timeout', 10))
-                    ->withHeaders(['x-apisports-key' => $apiKey])
-                    ->get($baseUrl.'/odds/live', ['bet' => 36]);
-            } catch (ConnectionException) {
-                return [];
+            $lines = [];
+            foreach ([36, 25] as $bet) {
+                try {
+                    $response = Http::acceptJson()
+                        ->timeout((int) config('services.football_api.timeout', 10))
+                        ->withHeaders(['x-apisports-key' => $apiKey])
+                        ->get($baseUrl.'/odds/live', ['bet' => $bet]);
+                } catch (ConnectionException) {
+                    continue;
+                }
+
+                $mapped = ! $response->successful() ? null : ($bet === 36
+                    ? $this->mapper->mapOverLineOdds($response->body())
+                    : $this->mapper->mapGoalLineOdds($response->body(), 25, 'Over'));
+                foreach ($mapped ?? [] as $fixtureId => $fixtureLines) {
+                    $lines[(string) $fixtureId] = ($lines[(string) $fixtureId] ?? []) + $fixtureLines;
+                }
             }
 
-            return $response->successful() ? ($this->mapper->mapOverLineOdds($response->body()) ?? []) : [];
+            return $lines;
         });
     }
 

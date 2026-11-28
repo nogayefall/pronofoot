@@ -33,6 +33,8 @@ class NeutralOptionOddsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Ce test porte sur une autre fonction : la règle du pari ciblé (annexe v3, section 8) est désactivée ici.
+        Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);
         // Ces tests comptent les requêtes des règles existantes : les scans Plancher (requêtes bet 25 et 36) sont désactivés.
         Setting::query()->whereIn('key', ['plancher.scan_depart_enabled', 'plancher.scan_pause_enabled', 'plancher.scan_soixante_enabled'])->update(['value' => '0']);
         config([

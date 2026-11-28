@@ -9,7 +9,9 @@ namespace App\Rules;
  * F121-D (match ouvert), vitalité. Puis la règle F121 est appliquée aux DEUX équipes : prochain but à domicile
  * (score h+1-a) et à l’extérieur (h-a+1), chacune avec son écart et sa tendance (forte baisse F162-Bis, hausse,
  * écart négatif F121-E1, écart trop grand F121-G, petit écart). Après un but, le complément 4 s’applique à chaque équipe.
- * Si une seule équipe est en signal, F162-Bis exige un écart <= seuil F121-G (réglage, activé par défaut).
+ * Annexe v3, section 8 (paramètre, activé par défaut) : une seule équipe en signal → pari ciblé seulement si son écart
+ * <= seuil F121-G ET score de confiance >= seuil du profil ; le pari neutre est indépendant (le scan ne le garde que si
+ * sa cote existe). Aucun des deux : abstention.
  *
  * Options d’une alerte (règle du client) : si une seule équipe donne un signal, deux options — ciblée « prochain but de
  * l’équipe » puis neutre « un but de plus dans le match » (Over buts actuels + 0,5). Si les deux équipes donnent un signal,
@@ -254,21 +256,9 @@ final class RuleEngine
         }
 
         $alerts = array_values(array_filter($outcomes, fn (SideOutcome $outcome): bool => $outcome->alert));
-        $blocked = null;
-        if (count($alerts) === 1 && $this->strongDropBlockedByGap($alerts[0], $configuration)) {
-            $blocked = sprintf(
-                'baisse de cote seule (F162-Bis), mais écart %s supérieur à %s (F121-G) : pas d’alerte',
-                SideOutcome::signed((float) $alerts[0]->gap, 2),
-                number_format($configuration->abstentionGapThreshold, 2, '.', ''),
-            );
-            $steps[] = ['step' => 'strong_drop_gap', 'outcome' => 'abstention', 'reason' => $blocked, 'side' => $alerts[0]->side];
-            $outcomes = array_map(fn (SideOutcome $outcome): SideOutcome => $outcome->alert ? $outcome->withoutAlert($blocked) : $outcome, $outcomes);
-            $alerts = [];
-        }
-
         $summary = 'Détail — '.implode(' ; ', array_map(fn (SideOutcome $outcome): string => $outcome->summary(), $outcomes)).'.';
-        if ($blocked !== null) {
-            return $finish(false, 'Abstention : '.$blocked.'. '.$summary, $outcomes);
+        if ($input->f162Lock !== null) {
+            $summary .= ' Verrou F162-Bis : '.$input->f162Lock['label'].'.';
         }
 
         if ($alerts === []) {
@@ -287,6 +277,22 @@ final class RuleEngine
         }
 
         $neutral = $this->neutralOption($input);
+        if (count($alerts) === 1 && ($withheld = $this->targetedWithheld($alerts[0], $configuration, $convergence)) !== null) {
+            // Section 8 : pari ciblé retiré, pari neutre seul (gardé par le scan seulement si sa cote existe).
+            $winner = $alerts[0];
+            $steps[] = ['step' => 'targeted_gate', 'outcome' => 'neutral_only', 'reason' => $withheld, 'side' => $winner->side];
+            $reason = sprintf(
+                'Alerte %s : une seule équipe en signal (%s) — %s. Pari ciblé retiré : %s. Pari neutre seul : %s. Aucune option n’est jouée automatiquement.',
+                $winner->level,
+                mb_strtolower($winner->label()),
+                $winner->reason,
+                $withheld,
+                $this->optionText($neutral),
+            );
+
+            return $finish(true, $reason.' '.$summary, $outcomes, null, $winner->rule, $winner->level, $neutral['action'], [[...$neutral, 'origin' => 'targeted_withheld']]);
+        }
+
         if (count($alerts) === 1) {
             $winner = $alerts[0];
             $targeted = [
@@ -327,16 +333,27 @@ final class RuleEngine
     }
 
     /**
-     * « F162-Bis exige un écart <= seuil F121-G » : seule équipe en signal, signal venu de la baisse de cote, écart
-     * au-delà du seuil. Les règles après un but (complément 4) ne sont pas concernées.
+     * Section 8 de l’annexe v3 : motif du retrait du pari ciblé (écart au-delà du seuil F121-G, ou score de confiance sous
+     * le seuil du profil, ou non calculé), ou null si le pari ciblé est gardé.
      */
-    private function strongDropBlockedByGap(SideOutcome $outcome, RuleConfiguration $configuration): bool
+    private function targetedWithheld(SideOutcome $winner, RuleConfiguration $configuration, ?float $confidence): ?string
     {
-        return $configuration->strongDropRequiresGap
-            && $outcome->rule === 'F162-Bis'
-            && $outcome->postGoalPhase === null
-            && $outcome->gap !== null
-            && $outcome->gap > $configuration->abstentionGapThreshold;
+        if (! $configuration->targetedRequiresGapAndConfidence) {
+            return null;
+        }
+
+        $reasons = [];
+        if ($winner->gap === null || $winner->gap > $configuration->abstentionGapThreshold) {
+            $reasons[] = 'écart '.($winner->gap === null ? 'non calculable' : SideOutcome::signed($winner->gap, 2)).' supérieur à '.number_format($configuration->abstentionGapThreshold, 2, '.', '').' (F121-G)';
+        }
+        if ($confidence === null || $confidence < $configuration->minimumConvergenceScore) {
+            $format = fn (float $value): string => number_format($value, 1, ',', '');
+            $reasons[] = $confidence === null
+                ? 'score de confiance non calculé'
+                : 'score de confiance '.$format($confidence).' % inférieur à '.$format($configuration->minimumConvergenceScore).' %';
+        }
+
+        return $reasons === [] ? null : implode(' et ', $reasons);
     }
 
     /**

@@ -56,7 +56,9 @@ final readonly class RuleConfiguration
      * @param  bool  $followLeader  F121-C.2 (à confirmer) : si une équipe mène de 2 buts ou plus, seule elle est évaluée.
      * @param  bool  $halftimeSignalDecides  F121-E2 décide à la mi-temps. Faux quand le scan Plancher de la pause (scan E2,
      *                                       annexe « Quoi coder v2 ») est actif : le signal d’origine est journalisé sans décider.
-     * @param  bool  $strongDropRequiresGap  Une seule équipe en signal : F162-Bis exige un écart <= seuil F121-G.
+     * @param  bool  $targetedRequiresGapAndConfidence  Annexe v3, section 8 : le pari ciblé exige écart <= seuil F121-G ET score de
+     *                                                  confiance >= seuil du profil ; sinon pari neutre seul. Désactivé dans cette classe pure (tests),
+     *                                                  activé par défaut par le paramètre lu dans RuleConfigurationFactory.
      */
     public function __construct(
         public array $activeRules = self::DEFINED_RULES,
@@ -80,7 +82,7 @@ final readonly class RuleConfiguration
         public float $crossGapMaximum = 1.0,
         public bool $followLeader = false,
         public bool $halftimeSignalDecides = true,
-        public bool $strongDropRequiresGap = true,
+        public bool $targetedRequiresGapAndConfidence = false,
     ) {
         foreach ([
             'maximumDirectionalGap' => $maximumDirectionalGap,

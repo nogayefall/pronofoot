@@ -52,7 +52,7 @@ class RuleSimulationController extends Controller
                     : 5.0,
                 minimumConvergenceScore: $activeProfile === null ? 75.0 : $configurationFactory->make($activeProfile)->minimumConvergenceScore,
                 methodWeights: is_array($activeProfile?->settings['method_weights'] ?? null) ? $activeProfile->settings['method_weights'] : [],
-                strongDropRequiresGap: ($settings->all()['rules.strong_drop_requires_gap'] ?? true) !== false,
+                targetedRequiresGapAndConfidence: ($settings->all()['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
             )
             : $configurationFactory->make($profile);
         $result = $ruleEngine->evaluate($input, $configuration);

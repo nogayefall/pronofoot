@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Alert;
 use App\Models\OpportunityLog;
 use App\Models\RuleProfile;
+use App\Models\Setting;
 use App\Models\TrackedMatch;
 use App\Models\User;
 use App\Rules\RuleConfiguration;
@@ -25,6 +26,8 @@ class AcceptanceCriteriaTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Ce test porte sur une autre fonction : la règle du pari ciblé (annexe v3, section 8) est désactivée ici.
+        Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);
         config([
             'services.pronofoot.football_driver' => 'fake',
             'services.pronofoot.odds_driver' => 'fake',

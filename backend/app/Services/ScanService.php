@@ -7,6 +7,7 @@ use App\Jobs\SendAlertNotification;
 use App\Jobs\SendQuotaNotification;
 use App\Logging\SecretRedactor;
 use App\Models\Alert;
+use App\Models\F162Reading;
 use App\Models\MatchSnapshot;
 use App\Models\OpportunityLog;
 use App\Models\RuleProfile;
@@ -20,6 +21,7 @@ use App\Providers\Data\OddsFeed;
 use App\Providers\Data\OddsMatch;
 use App\Providers\Data\ProviderUnavailable;
 use App\Rules\EngineResult;
+use App\Rules\F162Lock;
 use App\Rules\RuleConfiguration;
 use App\Rules\RuleEngine;
 use App\Rules\RuleInput;
@@ -408,6 +410,8 @@ class ScanService
                     ? $this->sideTrendChanges($trackedMatch, $oddsMatch->exactScoreOdds, $sideKeys, $settingValues, $now)
                     : array_map(fn (array $side): ?float => $side['change'], $postGoal);
                 $snapshot->forceFill(['odds_change_percent' => $this->strongestChange($sideChanges)])->save();
+                // Verrou F162-Bis après un but (annexe v3, section 6), après la règle du premier relevé qui fixe la base.
+                $f162Lock = $this->f162LockReading($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $sideKeys, $settingValues, $now);
                 $result = $this->ruleEngine->evaluate(
                     new RuleInput(
                         homeScore: $footballMatch->homeScore,
@@ -421,9 +425,13 @@ class ScanService
                         sidePostGoal: $postGoal,
                         overLineOdds: $oddsMatch->overLineOdds,
                         vitalityUnavailable: $withoutStatistics,
+                        f162Lock: $f162Lock,
                     ),
                     $configuration,
                 );
+                if ($configuration->targetedRequiresGapAndConfidence) {
+                    $result = $this->keepNeutralOnlyWithOdds($trackedMatch, $result);
+                }
 
                 $alertsCreated += $this->recordDecision($trackedMatch, $snapshot, $profile, $result, $footballMatch, $now);
             } catch (Throwable $exception) {
@@ -794,6 +802,178 @@ class ScanService
     }
 
     /**
+     * Verrou F162-Bis après un but (annexe v3, section 6) : à chaque lecture évaluée jusqu’au but suivant, variation de la
+     * cote « prochain but » de chaque équipe depuis la première cote après la réouverture (la base, fixée ici si la règle
+     * du premier relevé ne l’a pas encore fait). L’état est gardé sur le match, remis à zéro à chaque but ou changement de
+     * score ; chaque lecture est inscrite au journal F162-Bis. Null avant le premier but vu (la règle sur 2 minutes s’applique).
+     *
+     * @param  array{home: string, away: string}  $sideKeys
+     * @param  array<string, int|float|bool|array|string|null>  $settings
+     * @return array{status: string, signal: string|null, label: string, locked: string|null}|null
+     */
+    private function f162LockReading(TrackedMatch $trackedMatch, MatchSnapshot $snapshot, FootballMatch $footballMatch, OddsMatch $oddsMatch, array $sideKeys, array $settings, CarbonImmutable $now): ?array
+    {
+        if ($trackedMatch->last_goal_detected_at === null) {
+            return null;
+        }
+
+        $references = is_array($trackedMatch->post_goal_references) ? $trackedMatch->post_goal_references : [];
+        $odds = [];
+        $changes = [];
+        $referencesChanged = false;
+        foreach ($sideKeys as $side => $scoreKey) {
+            $price = $oddsMatch->exactScoreOdds[$scoreKey] ?? null;
+            $odds[$side] = is_numeric($price) && (float) $price > 0 ? (float) $price : null;
+            $reference = $references[$side] ?? null;
+            if ((! is_array($reference) || ($reference['score'] ?? null) !== $scoreKey || ! is_numeric($reference['odds'] ?? null)) && $odds[$side] !== null) {
+                $references[$side] = $reference = ['score' => $scoreKey, 'odds' => $odds[$side]];
+                $referencesChanged = true;
+            }
+            $changes[$side] = $odds[$side] === null || ! is_array($reference) || ($reference['score'] ?? null) !== $scoreKey || (float) $reference['odds'] <= 0
+                ? null
+                : round(($odds[$side] - (float) $reference['odds']) / (float) $reference['odds'] * 100, 2);
+        }
+
+        $score = $footballMatch->homeScore.'-'.$footballMatch->awayScore;
+        $state = is_array($trackedMatch->f162_lock) && ($trackedMatch->f162_lock['score'] ?? null) === $score ? $trackedMatch->f162_lock : null;
+        $threshold = is_numeric($settings['rules.f162_post_goal_drop_percent'] ?? null) ? (float) $settings['rules.f162_post_goal_drop_percent'] : 5.0;
+        $reading = F162Lock::read($state, $changes, $odds, $threshold);
+        $trackedMatch->forceFill([
+            'f162_lock' => [...$reading['state'], 'score' => $score],
+            ...($referencesChanged ? ['post_goal_references' => $references] : []),
+        ])->save();
+
+        $current = $this->positiveOdds($oddsMatch->exactScoreOdds[$score] ?? null);
+        F162Reading::query()->create([
+            'tracked_match_id' => $trackedMatch->id,
+            'match_snapshot_id' => $snapshot->id,
+            'event' => F162Reading::READING,
+            'minute' => $footballMatch->minute,
+            'home_score' => $footballMatch->homeScore,
+            'away_score' => $footballMatch->awayScore,
+            'home_odds' => $odds['home'],
+            'away_odds' => $odds['away'],
+            'home_change' => $changes['home'],
+            'away_change' => $changes['away'],
+            'home_gap' => $current === null || $odds['home'] === null ? null : round($odds['home'] - $current, 3),
+            'away_gap' => $current === null || $odds['away'] === null ? null : round($odds['away'] - $current, 3),
+            'status' => $reading['status'],
+            'locked_side' => $reading['state']['locked'],
+            'confirmations' => $reading['state']['confirmations'],
+            'label' => mb_substr($reading['label'], 0, 255),
+            'pressure' => $this->lastTenMinutesPressure($trackedMatch, $snapshot, $footballMatch->minute),
+            'captured_at' => $now,
+        ]);
+
+        return ['status' => $reading['status'], 'signal' => $reading['signal'], 'label' => $reading['label'], 'locked' => $reading['state']['locked']];
+    }
+
+    /**
+     * Journal F162-Bis : une ligne par but (minute, équipe qui a marqué), pour mesurer si l’équipe verrouillée a marqué.
+     */
+    private function recordF162Goal(TrackedMatch $trackedMatch, MatchSnapshot $previous, FootballMatch $footballMatch, CarbonImmutable $now): void
+    {
+        $home = (int) $footballMatch->homeScore - (int) $previous->home_score;
+        $away = (int) $footballMatch->awayScore - (int) $previous->away_score;
+        F162Reading::query()->create([
+            'tracked_match_id' => $trackedMatch->id,
+            'event' => F162Reading::GOAL,
+            'minute' => $footballMatch->minute,
+            'home_score' => (int) $footballMatch->homeScore,
+            'away_score' => (int) $footballMatch->awayScore,
+            'scorer' => match (true) {
+                $home > 0 && $away > 0 => 'both',
+                $home > 0 => 'home',
+                default => 'away',
+            },
+            'captured_at' => $now,
+        ]);
+    }
+
+    /**
+     * Tirs, tirs cadrés et corners de chaque équipe pendant les 10 dernières minutes de jeu, par différence avec le
+     * dernier relevé de statistiques d’au moins 10 minutes plus tôt. Aucune requête : statistiques déjà relevées.
+     *
+     * @return array{home: array<string, int>, away: array<string, int>, since: int}|null
+     */
+    private function lastTenMinutesPressure(TrackedMatch $trackedMatch, MatchSnapshot $snapshot, ?int $minute): ?array
+    {
+        $now = $snapshot->statistics;
+        if ($minute === null || ! is_array($now['home'] ?? null) || ! is_array($now['away'] ?? null)) {
+            return null;
+        }
+
+        $earlier = $trackedMatch->snapshots()
+            ->where('id', '<', $snapshot->id)
+            ->whereNotNull('minute')
+            ->where('minute', '<=', $minute - 10)
+            ->orderByDesc('id')
+            ->limit(40)
+            ->get(['minute', 'statistics'])
+            ->first(fn (MatchSnapshot $candidate): bool => is_array($candidate->statistics['home'] ?? null) && is_array($candidate->statistics['away'] ?? null));
+        if ($earlier === null) {
+            return null;
+        }
+
+        $pressure = ['since' => (int) $earlier->minute];
+        foreach (['home', 'away'] as $side) {
+            foreach (['shots', 'shots_on_target', 'corners'] as $key) {
+                $after = $now[$side][$key] ?? null;
+                $before = $earlier->statistics[$side][$key] ?? null;
+                $pressure[$side][$key] = is_numeric($after) && is_numeric($before) ? max(0, (int) $after - (int) $before) : null;
+            }
+        }
+
+        return $pressure;
+    }
+
+    private function positiveOdds(mixed $value): ?float
+    {
+        return is_numeric($value) && (float) $value > 0 ? (float) $value : null;
+    }
+
+    /**
+     * Annexe v3, section 8 : le pari neutre n’est proposé que si sa cote existe (demandée au moment de l’alerte, réponse
+     * gardée 60 s). Sans pari ciblé ni neutre avec cote : abstention, motif au Journal. Les alertes de match (F121-D,
+     * F121-E2) n’ont pas d’option neutre et ne sont pas concernées.
+     */
+    private function keepNeutralOnlyWithOdds(TrackedMatch $trackedMatch, EngineResult $result): EngineResult
+    {
+        $neutral = collect($result->options)->first(fn (array $option): bool => ($option['type'] ?? null) === 'neutral');
+        if (! $result->shouldAlert || $neutral === null) {
+            return $result;
+        }
+
+        $result = $this->withNeutralOptionOdds($trackedMatch, $result);
+        $options = array_values(array_filter($result->options, fn (array $option): bool => ($option['type'] ?? null) !== 'neutral' || is_numeric($option['odds'] ?? null)));
+        if (count($options) === count($result->options)) {
+            return $result;
+        }
+
+        $line = (string) ($neutral['line'] ?? 'Over');
+        $alert = $options !== [];
+        $reason = $alert
+            ? $result->reason.' Pari neutre '.$line.' non affiché : cote absente.'
+            : 'Abstention : aucun pari à proposer, pari neutre '.$line.' sans cote. '.$result->reason;
+
+        return new EngineResult(
+            $alert,
+            $result->convergenceScore,
+            $result->rules,
+            $result->filters,
+            $reason,
+            $result->steps,
+            $alert ? $result->decisiveRule : null,
+            $alert ? $result->level : null,
+            $alert ? $result->selection : null,
+            $alert ? $result->suggestedAction : null,
+            $result->sides,
+            $options,
+            $result->confidence,
+        );
+    }
+
+    /**
      * Cote de l’option neutre (Over buts + 0,5), demandée une seule fois à la création de l’alerte (réponse gardée 60 s
      * par le pilote), jamais à chaque relevé. Marché indisponible : l’option reste « cote non disponible ».
      */
@@ -840,6 +1020,7 @@ class ScanService
             $result->suggestedAction,
             $result->sides,
             $options,
+            $result->confidence,
         );
     }
 
@@ -1181,8 +1362,10 @@ class ScanService
                 'post_goal_reference_score' => null,
                 'post_goal_reference_odds' => null,
                 'post_goal_references' => null,
+                'f162_lock' => null,
             ])->save();
             $this->goalMatchIds[] = $trackedMatch->id;
+            $this->recordF162Goal($trackedMatch, $previous, $footballMatch, $now);
             $this->invalidateActiveAlerts($trackedMatch, $previous, $now, $footballMatch);
             $this->recordOpportunity(
                 $trackedMatch,

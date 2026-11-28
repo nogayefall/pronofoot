@@ -13,7 +13,7 @@ Sources :
 | Vitalité (F166/F167) | Totaux des deux équipes, bornes incluses. Tirs ≥ 15 : 30, ≥ 8 : 20, ≥ 3 : 10. Cadrés ≥ 6 : 30, ≥ 3 : 20, ≥ 1 : 10. Possession de l’équipe la plus haute ≥ 60 % : 20, ≥ 50 % : 10. Corners ≥ 8 : 20, ≥ 4 : 10. Une statistique manquante rend l’indice non calculable, jamais 0. | `rules.vitality_normalization_references` |
 | Vitalité | ≤ 40 « match mort » : abstention. | `rules.minimum_vitality` = 41 |
 | Tendance | Pour **chaque équipe** : variation sur 2 minutes de la cote du score de son prochain but (domicile h+1-a, extérieur h-a+1). | `tendance_source` |
-| F162-Bis (baisse obligatoire) | Baisse de plus de 5 % : alerte Critique. Depuis le 25 novembre 2026, si **une seule équipe** est en signal, l’écart doit être ≤ 0.50 (voir « F162-Bis exige un écart »). | `tendance_seuil_stable` = 5, `rules.strong_drop_requires_gap` = activé |
+| F162-Bis (baisse obligatoire) | Avant le premier but vu : baisse de plus de 5 % en 2 minutes, alerte Critique. Après un but : verrou (annexe v3, section 6). Pari ciblé selon la section 8. | `tendance_seuil_stable` = 5, `rules.f162_post_goal_drop_percent` = 5 |
 | Hausse | Variation > 0 : abstention. Une baisse faible ou une cote stable ne bloque plus. | — |
 | F121-E1 (écart négatif) | Écart = cote du prochain but − cote du score actuel. Négatif : alerte Critique. | `alerts.level_negative_gap` |
 | F121-G (filtre d’abstention) | Écart > 0.50 : abstention. | `rules.abstention_gap_threshold` = 0.50 |
@@ -27,7 +27,7 @@ Sources :
 1. `F121-E2` — à la mi-temps : Under 2.5 entre 1.15 et 1.40 → alerte Mi-temps ; sinon abstention (aucune autre alerte à la mi-temps).
 2. `F121-D` — au moins 4 buts et cotes à venir ≤ 8.00 → pari neutre Over 4.5.
 3. `vitality` — vitalité ≤ 40 ou non calculable → abstention.
-4. `trend_drop` — baisse de plus de 5 % → alerte Critique (F162-Bis) ; retirée ensuite si une seule équipe est en signal et que son écart dépasse 0.50.
+4. `trend_drop` — baisse de plus de 5 % → alerte Critique (F162-Bis) ; après un but, seule l’équipe verrouillée (section 6 de l’annexe v3). Puis, pour l’alerte, la règle du pari ciblé (section 8).
 5. `trend_rise` — hausse → abstention.
 6. `gap_negative` — écart < 0 → alerte Critique (F121-E1).
 7. `gap_too_high` — écart > 0.50 → abstention (F121-G).
@@ -81,11 +81,39 @@ Tests : `tests/Unit/TwoSidedRuleTest.php` (Arsenal – Everton, Sénégal – So
 Autres points à confirmer :
 
 - Une baisse de **exactement** 5 % n’est pas « plus de 5 % » : pas de F162-Bis, le moteur passe à l’écart.
-- F162-Bis et écart supérieur à 0.50 : réglé le 25 novembre 2026 quand une seule équipe est en signal (abstention). Deux équipes en signal, ou 2 minutes après un but : l’alerte reste possible.
+- F162-Bis et écart supérieur à 0.50 : depuis le 28 novembre 2026, pari neutre seul (section 8 de l’annexe v3).
 - **Tendance après un but** : voir la section « Gestion des cotes après un but (complément 4) ». La baisse mécanique de −26 % constatée en réel (2-0 de 9.60 avant le but à 7.10 après) ne compte plus : seules les cotes prises après le but servent.
 - **Journal « pas de scan » (à confirmer)** : une seule ligne quand un match passe en « pas de scan » (écart supérieur à 2.00), et une autre quand il en sort ; rien entre les deux.
 
-## F162-Bis exige un écart (décision du 25 novembre 2026)
+## Annexe « Quoi coder v3 », sections 6 à 9 (28 novembre 2026)
+
+Le module Plancher + (sections 1 à 5) n’est pas codé.
+
+**Section 8 : pari ciblé ou neutre** (`rules.targeted_requires_gap_and_confidence`, activé ; remplace le réglage du 25 novembre).
+
+| Cas (une seule équipe en signal) | Options |
+|---|---|
+| Écart ≤ 0.50 (seuil F121-G) **et** score de confiance ≥ seuil du profil (55 %, inclus) | ciblée + neutre |
+| Sinon | neutre seule ; motif au Journal : « Pari ciblé retiré : écart +1.20 supérieur à 0.50 (F121-G) » et/ou « score de confiance 37,0 % inférieur à 55,0 % » (ou « non calculé ») |
+| Pari neutre sans cote (demandée au moment de l’alerte, marchés 36 et 25) | non affiché ; sans pari ciblé : **abstention**, motif « aucun pari à proposer, pari neutre Over 2.5 sans cote » |
+
+Deux équipes en signal : neutre seul, comme avant. Alertes de match (F121-D, F121-E2) : inchangées. Le seuil est celui du profil (Moteur de règles), comparé en « supérieur ou égal » ; l’étape facultative « convergence », désactivée, garde son « strictement supérieur ». La cote du neutre est désormais cherchée dans les marchés 36 et 25 (une requête de chaque au plus par minute, seulement au moment d’une alerte).
+
+**Section 6 : verrou F162-Bis après un but** (`rules.f162_post_goal_drop_percent` = 5, inclus). Base = première cote « prochain but » de chaque équipe après la réouverture. À chaque lecture évaluée jusqu’au but suivant, quelle que soit l’heure :
+
+- pas encore de verrou : une équipe baisse d’au moins 5 % depuis la base → **première suggestion** (les deux : la plus forte ; aucune ou identiques : abstention) ;
+- verrou posé : l’équipe verrouillée baisse encore → **confirmation ×2, ×3** ; l’autre équipe baisse → **opposition**, notée, jamais de remplacement ; sinon stable ;
+- but (ou score corrigé) : tout est remis à zéro.
+
+**Articulation avec E1 et F121-C** : le verrou ne remplace que l’étape « forte baisse » (F162-Bis). Au premier relevé après un but, la règle du complément 4 reste : écart négatif → F121-E1, écart de 0 à 0.50 → F121-C, sinon attente. Pendant la fenêtre de 2 minutes, seul le verrou peut donner une alerte (avant : baisse de plus de 5 % depuis la première cote). Après la fenêtre, l’ordre normal reprend (hausse, écart négatif F121-E1, F121-G, petit écart F121-C), mais l’étape F162-Bis n’écoute plus la tendance sur 2 minutes : seulement le verrou. Avant le premier but vu, la règle existante ne change pas.
+
+**Écarts avec le code du document** : une confirmation exige une nouvelle cote plus basse que celle de la suggestion ou de la confirmation précédente (le code du document compte chaque lecture sous −5 %, soit une confirmation toutes les 15 à 30 secondes) ; même résultat sur les deux séries du document. La phrase « plus de 10 % = alerte critique, 5 à 10 % = alerte haute » (règle existante avant un but) ne correspond pas au code en place : F162-Bis donne toujours une alerte Critique ; non modifié. Les variations du tableau du document semblent être les tendances sur 2 minutes du Journal ; le code les calcule depuis la base, comme le dit le texte.
+
+**Section 9 : journal F162-Bis** (table `f162_readings`) : une ligne par lecture après un but (minute, score, cote, variation et écart de chaque équipe, état, équipe verrouillée, confirmations, tirs, tirs cadrés et corners des 10 dernières minutes par équipe, calculés à partir des statistiques déjà relevées) et une par but (minute, équipe). Bilan : `php artisan f162:bilan` (première suggestion juste ou fausse ; avec ou sans confirmation ; avec ou sans pression, définition provisoire : plus de tirs + corners que l’adversaire sur les 10 minutes ; par tranche d’écart).
+
+**Mesure (alertes d’équipe du 22/11 19 h au 28/11, 417 alertes)** : voir le rapport du 28 novembre 2026. Pari ciblé gardé dans 55 cas sur 296 (46,3 % de réussite, contre 45,4 % pour l’ensemble) ; 284 alertes deviendraient des abstentions, surtout faute de cote pour le pari neutre (cote connue pour 82 neutres sur 417).
+
+## F162-Bis exige un écart (décision du 25 novembre 2026, remplacée le 28 novembre)
 
 Réglage « F162-Bis exige un écart <= seuil F121-G » (`rules.strong_drop_requires_gap`), **activé par défaut**. Quand **une seule équipe** est en signal et que ce signal est une baisse de cote (F162-Bis), l’écart de cette équipe doit être inférieur ou égal au seuil F121-G (`rules.abstention_gap_threshold` = 0.50, inclus). Sinon : abstention, motif au Journal « baisse de cote seule (F162-Bis), mais écart +4.13 supérieur à 0.50 (F121-G) : pas d’alerte » (étape `strong_drop_gap`). Le Testeur applique le même réglage.
 

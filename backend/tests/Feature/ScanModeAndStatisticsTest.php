@@ -32,6 +32,8 @@ class ScanModeAndStatisticsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Ce test porte sur une autre fonction : la règle du pari ciblé (annexe v3, section 8) est désactivée ici.
+        Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);
         config([
             'services.pronofoot.football_driver' => 'real',
             'services.pronofoot.odds_driver' => 'api_football',
