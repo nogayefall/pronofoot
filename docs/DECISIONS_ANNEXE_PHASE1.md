@@ -89,7 +89,21 @@ Autres points à confirmer :
 
 Le module Plancher + (sections 1 à 5) n’est pas codé.
 
-**Section 8 : pari ciblé ou neutre** (`rules.targeted_requires_gap_and_confidence`, activé ; remplace le réglage du 25 novembre).
+**Section 8 : pari ciblé ou neutre** (`rules.targeted_requires_gap_and_confidence`, activé ; remplace le réglage du 25 novembre). **Seuils modifiés par le client le 28 novembre 2026** (le seuil du profil ne sert plus ici) :
+
+| Score de confiance (une ou deux équipes en signal) | Paris |
+|---|---|
+| Sous le seuil du pari neutre (`rules.neutral_min_confidence` = 20 %) ou non calculé | abstention, motif « score de confiance 18,0 % inférieur à 20,0 % (seuil du pari neutre) » |
+| De 20 % (inclus) au seuil du pari ciblé (`rules.targeted_min_confidence` = 30 %) | neutre seul |
+| 30 % et plus (inclus) | ciblé si écart ≤ 0.50 et équipe sans carton rouge ; sinon neutre seul ; + neutre |
+
+Le motif du retrait du pari ciblé est au Journal et dans le message Telegram (« Pari ciblé retiré : … »). Le seuil du profil (55 %, remis sur v11 et V11.9) ne sert plus qu’à l’étiquette **« confiance élevée »** (score ≥ 55 %) ou **« confiance faible »**, affichée avec le score dans le Journal et Telegram, et comparée dans Statistiques (par niveau et par tranche : 0-20, 20-30, 30-40, 40-55, 55 et plus). Pas d’exception « baisse très forte » : elle n’était pas codée.
+
+**Carton rouge** : une équipe qui a reçu un carton rouge (rouge direct ou second jaune) n’est jamais la cible du pari ciblé, même avec la règle de la section 8 désactivée ; l’alerte garde le pari neutre. Les cartons sont lus dans les événements du flux en direct (`fixtures?live=all`), sans requête de plus.
+
+**Analyse du 28 novembre 2026** (492 alertes avec score, toutes origines) : pari ciblé 51,2 % (0-20), 44,7 % (20-30), 51,7 % (30-40), 52,3 % (40-55), 48,1 % (55+) ; pari neutre 69,6 %, 78,8 %, 89,4 %, 88,4 %, 89,8 %. Le score trie le pari neutre, pas le pari ciblé.
+
+Règle d’origine de la section 8 (remplacée) :
 
 | Cas (une seule équipe en signal) | Options |
 |---|---|

@@ -872,6 +872,26 @@ class ProviderPilotsTest extends TestCase
         $this->assertStringContainsString('Cote Under 2.5 indisponible : API-Football a répondu HTTP 500', $feed->statusMessage);
     }
 
+    public function test_red_cards_are_read_from_the_live_feed_events(): void
+    {
+        $raw = json_encode(['response' => [[
+            'fixture' => ['id' => 9, 'status' => ['short' => '2H', 'long' => 'Second Half', 'elapsed' => 60]],
+            'league' => ['id' => 61, 'name' => 'Ligue 1', 'country' => 'France', 'season' => 2026],
+            'teams' => ['home' => ['id' => 95, 'name' => 'Strasbourg'], 'away' => ['id' => 106, 'name' => 'Brest']],
+            'goals' => ['home' => 0, 'away' => 1],
+            'events' => [
+                ['type' => 'Card', 'detail' => 'Yellow Card', 'team' => ['id' => 95]],
+                ['type' => 'Card', 'detail' => 'Red Card', 'team' => ['id' => 95]],
+                ['type' => 'Card', 'detail' => 'Second Yellow card', 'team' => ['id' => 106]],
+                ['type' => 'Goal', 'detail' => 'Normal Goal', 'team' => ['id' => 106]],
+            ],
+        ]]], JSON_THROW_ON_ERROR);
+
+        $match = (new ApiFootballMapper)->mapFootball($raw)->matches[0];
+
+        $this->assertSame(['home' => 1, 'away' => 1], $match->redCards);
+    }
+
     public function test_final_scores_are_read_twenty_matches_per_request(): void
     {
         config()->set('services.football_api.api_key', 'test-api-key');

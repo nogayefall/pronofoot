@@ -362,12 +362,11 @@ class AdministratorAuthenticationTest extends TestCase
             ->assertJsonPath('decision.convergenceScore', null)
             ->assertJsonPath('simulationOnly', true);
 
-        // Par défaut, le Testeur sans profil suit la même règle que le scan (section 8) : écart 1.10 > 0.50, pari neutre seul.
+        // Par défaut, le Testeur sans profil suit la même règle que le scan (section 8) : sans poids, score non calculé, abstention.
         Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '1']);
         $this->postJson(route('admin.rule-test'), ['home_score' => 0, 'away_score' => 0, 'exact_score_odds' => ['0-0' => 7.5, '1-0' => 8.6, '0-1' => 9.8], 'vitality_score' => 61, 'odds_change_percent' => -6])
-            ->assertJsonPath('decision.selection', null)
-            ->assertJsonPath('decision.options.0.type', 'neutral')
-            ->assertJson(fn (AssertableJson $json) => $json->where('decision.reason', fn (string $reason): bool => str_contains($reason, 'Pari ciblé retiré : écart +1.10 supérieur à 0.50 (F121-G) et score de confiance non calculé'))->etc());
+            ->assertJsonPath('decision.shouldAlert', false)
+            ->assertJson(fn (AssertableJson $json) => $json->where('decision.reason', fn (string $reason): bool => str_starts_with($reason, 'Abstention : score de confiance non calculé (seuil du pari neutre).'))->etc());
     }
 
     public function test_manual_rule_simulation_rejects_vitality_outside_the_documented_range(): void

@@ -12,7 +12,8 @@ use Illuminate\Http\Request;
  * Statistiques des alertes : taux de réussite = gagnées ÷ (gagnées + perdues) ; les annulées et en attente ne comptent
  * pas. Par alerte (option principale), par règle, et par règle et type d’option (ciblée, neutre, Over 4.5, Over 0.5
  * 2e mi-temps, Plancher central et prudent), sur toutes les options (résultat automatique) et sur les seules options marquées « jouées ».
- * Les résultats automatiques et ceux notés à la main sont aussi donnés séparément (auto, manual).
+ * Les résultats automatiques et ceux notés à la main sont aussi donnés séparément (auto, manual), ainsi que par niveau
+ * de confiance de l’alerte (élevée si le score atteint le seuil du profil, sinon faible) et par tranche de score.
  */
 final class AdminStatisticsController extends Controller
 {
@@ -25,21 +26,22 @@ final class AdminStatisticsController extends Controller
         $dateFilter = fn ($query) => $query
             ->when(isset($validated['date_from']), fn ($query) => $query->whereDate('evaluated_at', '>=', $validated['date_from']))
             ->when(isset($validated['date_to']), fn ($query) => $query->whereDate('evaluated_at', '<=', $validated['date_to']));
-        $alertLogs = OpportunityLog::query()->whereHas('alert')->tap($dateFilter)->with('alert.options')->get(['id', 'rule_id', 'selection', 'outcome']);
+        $alertLogs = OpportunityLog::query()->whereHas('alert')->tap($dateFilter)->with('alert.options')->get(['id', 'rule_id', 'selection', 'outcome', 'confidence']);
 
         $options = collect();
         foreach ($alertLogs as $log) {
             $rule = $log->rule_id ?? 'non spécifiée';
+            [$level, $band] = $this->confidenceGroups($log->confidence);
             $alertOptions = $log->alert?->options ?? collect();
             if ($alertOptions->isEmpty()) {
                 // Alerte sans option enregistrée (antérieure ou saisie à la main) : son résultat vaut pour son option principale.
-                $options->push(['rule' => $rule, 'type' => $this->inferType($log), 'position' => 1, 'decision' => 'unset', 'outcome' => $log->outcome ?? 'pending', 'source' => $log->outcome === null ? null : 'manual']);
+                $options->push(['rule' => $rule, 'type' => $this->inferType($log), 'position' => 1, 'decision' => 'unset', 'outcome' => $log->outcome ?? 'pending', 'source' => $log->outcome === null ? null : 'manual', 'level' => $level, 'band' => $band]);
 
                 continue;
             }
 
             foreach ($alertOptions as $option) {
-                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source]);
+                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source, 'level' => $level, 'band' => $band]);
             }
         }
 
@@ -75,6 +77,8 @@ final class AdminStatisticsController extends Controller
                 ];
             }),
             'byType' => $options->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions)),
+            'byConfidence' => $options->groupBy('level')->map(fn ($levelOptions) => $levelOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
+            'byConfidenceBand' => $options->groupBy('band')->map(fn ($bandOptions) => $bandOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
             'refusalsByFilter' => $refusals,
         ]);
     }
@@ -100,6 +104,35 @@ final class AdminStatisticsController extends Controller
                 'lost' => $played->where('outcome', 'lost')->count(),
                 'successRatePercent' => $this->rate($played),
             ],
+        ];
+    }
+
+    /**
+     * Niveau de confiance (« élevée » si le score atteint le seuil du profil enregistré avec l’alerte, sinon « faible ») et
+     * tranche de score (0-20, 20-30, 30-40, 40-55, 55+).
+     *
+     * @param  array<string, mixed>|null  $confidence
+     * @return array{0: string, 1: string}
+     */
+    private function confidenceGroups(?array $confidence): array
+    {
+        $score = $confidence['score'] ?? null;
+        if (! is_numeric($score)) {
+            return ['sans score', 'sans score'];
+        }
+
+        $score = (float) $score;
+        $threshold = is_numeric($confidence['threshold'] ?? null) ? (float) $confidence['threshold'] : 55.0;
+
+        return [
+            $score >= $threshold ? 'élevée' : 'faible',
+            match (true) {
+                $score < 20 => '0-20',
+                $score < 30 => '20-30',
+                $score < 40 => '30-40',
+                $score < 55 => '40-55',
+                default => '55+',
+            },
         ];
     }
 

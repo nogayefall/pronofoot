@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceSummary, plancherSummary, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
+import { createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceStatisticsRows, confidenceSummary, plancherSummary, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
 import { AlertCard, AlertOptionsEditor, Brand, ConfidenceBreakdown, PlancherDetails, ReasonText, EmptyState, Icon, MetricCard, Pill, ScanModeControl, Section, VitalityBar } from './ui'
 import './App.css'
 
@@ -97,7 +97,9 @@ const settingLabels = {
   'rules.f121x_enabled': 'F121-X : pari neutre sur écart croisé (à confirmer)',
   'rules.f121x_cross_gap_max': 'F121-X : écart croisé maximal (à confirmer)',
   'rules.follow_leader_enabled': 'F121-C.2 : suivre l’équipe qui mène de 2 buts (à confirmer)',
-  'rules.targeted_requires_gap_and_confidence': 'Pari ciblé : écart ≤ seuil F121-G et confiance ≥ seuil',
+  'rules.targeted_requires_gap_and_confidence': 'Section 8 : seuils de confiance et écart pour les paris',
+  'rules.targeted_min_confidence': 'Seuil du pari ciblé (score de confiance, %)',
+  'rules.neutral_min_confidence': 'Seuil du pari neutre (score de confiance, %)',
   'rules.f162_post_goal_drop_percent': 'Verrou F162-Bis après un but : baisse minimale (%)',
 }
 
@@ -154,7 +156,9 @@ const settingDescriptions = {
   'rules.f121x_enabled': '|écart domicile − écart extérieur| sous le seuil dans un match ouvert : pari neutre « un but de plus ». Désactivée par défaut.',
   'rules.f121x_cross_gap_max': 'Seuil de l’écart croisé pour F121-X.',
   'rules.follow_leader_enabled': 'Si une équipe mène de 2 buts ou plus, seule cette équipe est évaluée. Désactivée par défaut.',
-  'rules.targeted_requires_gap_and_confidence': 'Activé (annexe v3, section 8) : le pari ciblé n’est proposé que si l’écart de l’équipe est d’au plus le seuil F121-G (0,50) et le score de confiance d’au moins le seuil du profil (55 %). Sinon, pari neutre seul, affiché seulement si sa cote existe ; aucun des deux : abstention, motif au Journal.',
+  'rules.targeted_requires_gap_and_confidence': 'Activé : sous le seuil du pari neutre (20 %), abstention ; jusqu’au seuil du pari ciblé (30 %), pari neutre seul ; au-delà, pari ciblé (si l’écart est d’au plus 0,50 et que l’équipe n’a pas de carton rouge) + pari neutre. Le neutre n’est affiché que si sa cote existe. Motif au Journal et dans Telegram.',
+  'rules.targeted_min_confidence': 'À partir de ce score de confiance (inclus), le pari ciblé est proposé (écart d’au plus 0,50, équipe sans carton rouge).',
+  'rules.neutral_min_confidence': 'Sous ce score de confiance : abstention. De ce seuil (inclus) au seuil du pari ciblé : pari neutre seul.',
   'rules.f162_post_goal_drop_percent': 'Après un but, la première équipe dont la cote « prochain but » baisse d’au moins ce pourcentage (inclus) depuis la première cote après le but est verrouillée jusqu’au but suivant. Seules ses nouvelles baisses (confirmations) donnent un signal F162-Bis ; une baisse de l’autre équipe est notée comme opposition.',
   'scan.idle_interval_seconds': 'Quand aucun match n’est suivi et qu’aucun match des championnats suivis n’est en direct : pas de statistiques ni de cotes, et le flux n’est relu qu’après cette pause.',
 }
@@ -972,6 +976,11 @@ function App() {
               <Section title="Réussite par règle et par option" aside="Taux = gagnées ÷ (gagnées + perdues) ; annulées et en attente exclues. Résultats automatiques et notés à la main séparés. « Jouées » : seulement les options marquées jouées, les deux origines réunies.">
                 <div className="panel panel-flush">
                   {statisticsOptionRows(statistics?.byRule).length ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Règle</th><th scope="col">Option</th><th scope="col">Gagnées</th><th scope="col">Perdues</th><th scope="col">Annulées</th><th scope="col">En attente</th><th scope="col">Taux automatique</th><th scope="col">Taux à la main</th><th scope="col">Taux (jouées)</th></tr></thead><tbody>{statisticsOptionRows(statistics?.byRule).map((row) => <tr key={row.key}><td className="num"><strong>{row.rule}</strong></td><td>{row.label}</td><td className="num">{row.won}</td><td className="num">{row.lost}</td><td className="num">{row.cancelled}</td><td className="num">{row.pending}</td><td className="num">{sourceRate(row.auto)}</td><td className="num">{sourceRate(row.manual)}</td><td className="num">{row.played?.successRatePercent === null || row.played?.successRatePercent === undefined ? '—' : `${row.played.successRatePercent} %`}<small>{row.played?.options ?? 0} jouée(s)</small></td></tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Pas encore de résultats par option" message="Les résultats sont calculés automatiquement à la fin de chaque match ayant une alerte." />}
+                </div>
+              </Section>
+              <Section title="Réussite par niveau de confiance" aside="Taux des résultats automatiques. Confiance élevée : score au moins égal au seuil du profil (55 %). Seuils de la section 8 : neutre à partir de 20 %, ciblé à partir de 30 %.">
+                <div className="panel panel-flush">
+                  {confidenceStatisticsRows(statistics).length ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Confiance</th><th scope="col">Pari ciblé</th><th scope="col">Pari neutre</th></tr></thead><tbody>{confidenceStatisticsRows(statistics).map((row) => <tr key={row.key}><td>{row.label}</td><td className="num">{sourceRate(row.targeted?.auto)}</td><td className="num">{sourceRate(row.neutral?.auto)}</td></tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Pas encore de résultats par confiance" message="Les alertes enregistrent leur score de confiance ; les taux apparaîtront avec les premiers résultats." />}
                 </div>
               </Section>
               <Section title="Résultats par règle">

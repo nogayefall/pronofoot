@@ -103,6 +103,8 @@ class F162LockScanTest extends TestCase
 
     public function test_the_neutral_bet_is_kept_only_with_its_odds_and_the_targeted_bet_is_withheld_with_its_reason(): void
     {
+        // Score 33 % (F121-C 90, F162-Bis 75) : seuil du pari ciblé atteint, mais écart +1.55 > 0.50.
+        RuleProfile::query()->update(['settings' => ['active_rules' => RuleConfiguration::DEFINED_RULES, 'method_weights' => ['F121-E1' => 25, 'F121-C' => 20, 'F162-Bis' => 20, 'F121-D' => 15, 'F121-E2' => 10, 'F121-C.2' => 10], 'validation_threshold' => 55]]);
         $match = $this->match();
         $match->snapshots()->create(['minute' => 59, 'home_score' => 2, 'away_score' => 0, 'exact_score_odds' => $this->odds, 'statistics' => [], 'odds_captured_at' => CarbonImmutable::now()->subMinute(), 'captured_at' => CarbonImmutable::now()->subMinute()]);
         $this->read([2, 1, 60], ['2-1' => '2.20', '3-1' => '4.00', '2-2' => '8.00']);
@@ -114,7 +116,9 @@ class F162LockScanTest extends TestCase
         $log = OpportunityLog::query()->where('decision', 'alert')->sole();
         $this->assertSame('Over 3.5 buts', $log->selection, 'Alerte neutre : sélection = pari, sans équipe.');
         $this->assertSame('Over 3.5 buts', $log->suggested_action);
-        $this->assertStringContainsString('Pari ciblé retiré : écart +1.55 supérieur à 0.50 (F121-G) et score de confiance non calculé', $log->reason);
+        $this->assertStringContainsString('Pari ciblé retiré : écart +1.55 supérieur à 0.50 (F121-G). Pari neutre seul', $log->reason);
+        $this->assertStringContainsString('Confiance : 33 % (confiance faible)', $log->alert->message, 'Étiquette : 33 % < seuil du profil (55 %).');
+        $this->assertStringContainsString('Pari ciblé retiré : écart +1.55 supérieur à 0.50 (F121-G).', $log->alert->message, 'Motif dans le message Telegram.');
         $this->assertSame([['neutral', 'Over 3.5', 1.62]], $log->alert->options->map(fn ($option): array => [$option->type, $option->line, $option->odds])->all());
     }
 

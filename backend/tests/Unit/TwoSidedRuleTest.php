@@ -28,7 +28,9 @@ class TwoSidedRuleTest extends TestCase
     {
         // Exemple du client (écart +0.70) : avec la règle de la section 8 (annexe v3), pari neutre seul ; sans elle, alerte ciblée.
         $example = fn (RuleConfiguration $configuration): EngineResult => $this->decide(1, 0, ['1-0' => 2.80, '2-0' => 3.50, '1-1' => 6.00], ['home' => $this->change(4.00, 3.50), 'away' => 1.0], $configuration);
-        $gated = $example(new RuleConfiguration(targetedRequiresGapAndConfidence: true));
+        // Score 37 % (F121-C 90, F162-Bis 95) : au-dessus du seuil du pari ciblé, mais écart +0.70 > 0.50 : neutre seul.
+        $gated = $example(new RuleConfiguration(methodWeights: ['F121-E1' => 25, 'F121-C' => 20, 'F162-Bis' => 20, 'F121-D' => 15, 'F121-E2' => 10, 'F121-C.2' => 10], targetedRequiresGapAndConfidence: true));
+        $this->assertStringContainsString('Pari ciblé retiré : écart +0.70 supérieur à 0.50 (F121-G).', $gated->reason);
         $this->assertNull($gated->selection);
         $this->assertSame(['neutral'], array_column($gated->options, 'type'));
         $result = $example(new RuleConfiguration);

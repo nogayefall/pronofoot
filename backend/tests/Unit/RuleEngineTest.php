@@ -23,9 +23,9 @@ class RuleEngineTest extends TestCase
             oddsChangePercent: $trend,
         );
         $strongDrop = (new RuleEngine)->evaluate($input(-6.0), new RuleConfiguration);
-        $gated = (new RuleEngine)->evaluate($input(-6.0), new RuleConfiguration(targetedRequiresGapAndConfidence: true));
-        $this->assertNull($gated->selection, 'Section 8 : écart 1.10 > 0.50, pas de pari ciblé.');
-        $this->assertSame(['neutral'], array_column($gated->options, 'type'));
+        $gated = (new RuleEngine)->evaluate($input(-6.0), new RuleConfiguration(methodWeights: ['F121-E1' => 25, 'F121-C' => 20, 'F162-Bis' => 20, 'F121-D' => 15, 'F121-E2' => 10, 'F121-C.2' => 10], targetedRequiresGapAndConfidence: true));
+        $this->assertFalse($gated->shouldAlert, 'Section 8 : score 15 % (baisse de 6 % seule) sous le seuil du pari neutre.');
+        $this->assertStringStartsWith('Abstention : score de confiance 15,0 % inférieur à 20,0 % (seuil du pari neutre).', $gated->reason);
         $slightDrop = (new RuleEngine)->evaluate($input(-1.0), new RuleConfiguration);
 
         $this->assertSame('home', $strongDrop->rules['F121-C']->details['selectedTeam']);

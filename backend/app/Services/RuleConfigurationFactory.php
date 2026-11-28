@@ -52,6 +52,8 @@ final class RuleConfigurationFactory
             // Scan Plancher de la pause actif : il devient le scan E2, le signal Under 2.5 d’origine ne décide plus.
             halftimeSignalDecides: ($settings['plancher.scan_pause_enabled'] ?? false) === false,
             targetedRequiresGapAndConfidence: ($settings['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
+            targetedMinimumConfidence: is_numeric($settings['rules.targeted_min_confidence'] ?? null) ? (float) $settings['rules.targeted_min_confidence'] : 30.0,
+            neutralMinimumConfidence: is_numeric($settings['rules.neutral_min_confidence'] ?? null) ? (float) $settings['rules.neutral_min_confidence'] : 20.0,
         );
     }
 

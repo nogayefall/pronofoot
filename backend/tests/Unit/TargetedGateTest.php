@@ -9,8 +9,8 @@ use App\Rules\RuleInput;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Annexe « Quoi coder v3 », section 8 : pari ciblé seulement si écart <= 0.50 ET score de confiance >= seuil (55 %) ;
- * pari neutre indépendant ; et section 6 : le verrou F162-Bis après un but ne concerne que F162-Bis.
+ * Section 8 (seuils du 28 novembre 2026) : sous 20 % de confiance, abstention ; de 20 à 30 %, neutre seul ; à partir de
+ * 30 %, ciblé (si écart <= 0.50 et équipe sans carton rouge) + neutre ; et section 6 : le verrou F162-Bis après un but ne concerne que F162-Bis.
  */
 class TargetedGateTest extends TestCase
 {
@@ -34,23 +34,57 @@ class TargetedGateTest extends TestCase
         $this->assertSame('targeted_gate', last($gap->steps)['step']);
     }
 
-    public function test_low_or_missing_confidence_keeps_only_the_neutral_bet(): void
+    public function test_confidence_bands_decide_between_abstention_neutral_only_and_targeted(): void
     {
-        // Petit écart (+0.30) mais baisse modérée : score 37.0 < 55.
+        // Petit écart (+0.30) et baisse modérée : score 18 % (F121-C seul) → sous 20 %, abstention.
         $low = $this->decide(1, 0, ['1-0' => 2.92, '2-0' => 3.22, '1-1' => 8.50], ['home' => -1.0, 'away' => 0.0]);
-        $this->assertNull($low->selection);
-        $this->assertStringContainsString('score de confiance', $low->reason);
-        $this->assertStringContainsString('inférieur à 55,0 %', $low->reason);
+        $this->assertFalse($low->shouldAlert);
+        $this->assertStringStartsWith('Abstention : score de confiance 18,0 % inférieur à 20,0 % (seuil du pari neutre).', $low->reason);
+
+        // Baisse de 6 % en plus : score 33 % → ciblé + neutre (écart +0.30).
+        $high = $this->decide(1, 0, ['1-0' => 2.92, '2-0' => 3.22, '1-1' => 8.50], ['home' => -6.0, 'away' => 0.0]);
+        $this->assertSame(['targeted', 'neutral'], array_column($high->options, 'type'));
+
+        // Seuil du pari ciblé relevé à 34 % : 33 % donne le neutre seul, motif dans la justification.
+        $middle = $this->decide(1, 0, ['1-0' => 2.92, '2-0' => 3.22, '1-1' => 8.50], ['home' => -6.0, 'away' => 0.0], $this->configuration(34.0));
+        $this->assertNull($middle->selection);
+        $this->assertStringContainsString('Pari ciblé retiré : score de confiance 33,0 % inférieur à 34,0 % (seuil du pari ciblé)', $middle->reason);
 
         $none = $this->decide(1, 0, ['1-0' => 2.92, '2-0' => 3.22, '1-1' => 8.50], ['home' => -1.0, 'away' => 0.0], new RuleConfiguration(targetedRequiresGapAndConfidence: true));
-        $this->assertStringContainsString('score de confiance non calculé', $none->reason);
+        $this->assertStringStartsWith('Abstention : score de confiance non calculé (seuil du pari neutre).', $none->reason);
     }
 
-    public function test_the_threshold_is_included_and_follows_the_profile(): void
+    public function test_the_thresholds_are_included(): void
     {
+        $odds = ['1-0' => 2.92, '2-0' => 3.22, '1-1' => 8.50];
+        $this->assertSame('home', $this->decide(1, 0, $odds, ['home' => -6.0, 'away' => 0.0], $this->configuration(33.0))->selection, '33 >= 33 : gardé.');
+        $this->assertTrue($this->decide(1, 0, $odds, ['home' => -1.0, 'away' => 0.0], $this->configuration(30.0, 18.0))->shouldAlert, '18 >= 18 : neutre.');
+    }
+
+    public function test_a_team_with_a_red_card_is_never_the_target(): void
+    {
+        // Strasbourg à domicile avec un rouge : même avec un écart négatif et un bon score, neutre seul.
         $odds = ['1-0' => 3.00, '2-0' => 2.50, '1-1' => 8.00];
-        $this->assertSame('home', $this->decide(1, 0, $odds, ['home' => -17.0, 'away' => 2.0], $this->configuration(60.8))->selection, '60.8 >= 60.8 : gardé.');
-        $this->assertNull($this->decide(1, 0, $odds, ['home' => -17.0, 'away' => 2.0], $this->configuration(61.0))->selection);
+        $red = (new RuleEngine)->evaluate(
+            new RuleInput(homeScore: 1, awayScore: 0, exactScoreOdds: $odds, vitalityScore: 70, sideOddsChangePercent: ['home' => -17.0, 'away' => 2.0], redCards: ['home' => 1, 'away' => 0]),
+            $this->configuration(),
+        );
+        $this->assertNull($red->selection);
+        $this->assertSame(['neutral'], array_column($red->options, 'type'));
+        $this->assertStringContainsString('Pari ciblé retiré : l’équipe a reçu un carton rouge.', $red->reason);
+
+        // Règle de la section 8 désactivée : le carton rouge s’applique quand même.
+        $off = (new RuleEngine)->evaluate(
+            new RuleInput(homeScore: 1, awayScore: 0, exactScoreOdds: $odds, vitalityScore: 70, sideOddsChangePercent: ['home' => -17.0, 'away' => 2.0], redCards: ['home' => 1, 'away' => 0]),
+            new RuleConfiguration,
+        );
+        $this->assertNull($off->selection);
+
+        $otherTeam = (new RuleEngine)->evaluate(
+            new RuleInput(homeScore: 1, awayScore: 0, exactScoreOdds: $odds, vitalityScore: 70, sideOddsChangePercent: ['home' => -17.0, 'away' => 2.0], redCards: ['home' => 0, 'away' => 1]),
+            $this->configuration(),
+        );
+        $this->assertSame('home', $otherTeam->selection, 'Le rouge de l’adversaire ne retire pas le ciblé.');
     }
 
     public function test_two_teams_in_signal_keep_the_neutral_bet_alone(): void
@@ -97,12 +131,12 @@ class TargetedGateTest extends TestCase
     {
         return (new RuleEngine)->evaluate(
             new RuleInput(homeScore: $home, awayScore: $away, exactScoreOdds: $odds, vitalityScore: 70, sideOddsChangePercent: $changes, f162Lock: $lock),
-            $configuration ?? $this->configuration(55.0),
+            $configuration ?? $this->configuration(),
         );
     }
 
-    private function configuration(float $threshold): RuleConfiguration
+    private function configuration(float $targeted = 30.0, float $neutral = 20.0): RuleConfiguration
     {
-        return new RuleConfiguration(minimumConvergenceScore: $threshold, methodWeights: self::WEIGHTS, targetedRequiresGapAndConfidence: true);
+        return new RuleConfiguration(methodWeights: self::WEIGHTS, targetedRequiresGapAndConfidence: true, targetedMinimumConfidence: $targeted, neutralMinimumConfidence: $neutral);
     }
 }

@@ -426,6 +426,7 @@ class ScanService
                         overLineOdds: $oddsMatch->overLineOdds,
                         vitalityUnavailable: $withoutStatistics,
                         f162Lock: $f162Lock,
+                        redCards: $footballMatch->redCards,
                     ),
                     $configuration,
                 );
@@ -1729,9 +1730,21 @@ class ScanService
             trend: $trend,
             expiresAt: $expiresAt,
             confidence: $result->convergenceScore,
+            confidenceThreshold: is_numeric($result->confidence['threshold'] ?? null) ? (float) $result->confidence['threshold'] : null,
+            note: $this->withheldNote($result),
             options: $result->options,
             vitalityUnavailable: $trackedMatch->statistics_available === false,
         );
+    }
+
+    /**
+     * Motif du retrait du pari ciblé (section 8, carton rouge), affiché dans le message Telegram.
+     */
+    private function withheldNote(EngineResult $result): ?string
+    {
+        $gate = collect($result->steps)->first(fn (array $step): bool => ($step['step'] ?? null) === 'targeted_gate' && ($step['outcome'] ?? null) === 'neutral_only');
+
+        return $gate === null ? null : 'Pari ciblé retiré : '.$gate['reason'].'.';
     }
 
     private function expireAlerts(CarbonImmutable $now): int

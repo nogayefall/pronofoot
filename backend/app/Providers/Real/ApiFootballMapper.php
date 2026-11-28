@@ -130,6 +130,7 @@ final class ApiFootballMapper
                     ? in_array($status['short'], self::IN_PLAY_STATUS_CODES, true)
                     : null,
                 statusShort: is_string($status['short'] ?? null) && trim($status['short']) !== '' ? strtoupper(trim($status['short'])) : null,
+                redCards: $this->redCards($item['events'] ?? null, $homeTeamId, $awayTeamId),
             );
         }
 
@@ -330,6 +331,35 @@ final class ApiFootballMapper
      *
      * @param  array<string, mixed>  $league
      */
+    /**
+     * Cartons rouges de chaque équipe d’après les événements du flux en direct (aucune requête de plus) : « Red Card » et
+     * « Second Yellow card ». Null si les événements manquent.
+     *
+     * @return array{home: int, away: int}|null
+     */
+    private function redCards(mixed $events, ?int $homeTeamId, ?int $awayTeamId): ?array
+    {
+        if (! is_array($events) || $homeTeamId === null || $awayTeamId === null) {
+            return null;
+        }
+
+        $cards = ['home' => 0, 'away' => 0];
+        foreach ($events as $event) {
+            if (! is_array($event) || ($event['type'] ?? null) !== 'Card' || ! in_array($event['detail'] ?? null, ['Red Card', 'Second Yellow card'], true)) {
+                continue;
+            }
+
+            $team = $this->teamId($event['team']['id'] ?? null);
+            if ($team === $homeTeamId) {
+                $cards['home']++;
+            } elseif ($team === $awayTeamId) {
+                $cards['away']++;
+            }
+        }
+
+        return $cards;
+    }
+
     private function competition(array $league): string
     {
         $name = $this->availableString($league['name'] ?? null);

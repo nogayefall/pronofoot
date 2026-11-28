@@ -567,6 +567,16 @@ export function sourceRate(block) {
   return `${((won / total) * 100).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} % (${won} / ${total})`
 }
 
+/** Lignes « niveau de confiance » des statistiques : élevée, faible, sans score, puis les tranches de score. */
+export function confidenceStatisticsRows(statistics) {
+  const levels = [['élevée', 'Confiance élevée (≥ seuil du profil)'], ['faible', 'Confiance faible'], ['sans score', 'Sans score']]
+  const bands = ['0-20', '20-30', '30-40', '40-55', '55+']
+  return [
+    ...levels.map(([key, label]) => ({ key: `level-${key}`, label, ...(statistics?.byConfidence?.[key] ?? {}) })),
+    ...bands.map((band) => ({ key: `band-${band}`, label: `Score ${band.replace('-', ' à ')} %`.replace('55+ %', '55 % et plus'), ...(statistics?.byConfidenceBand?.[band] ?? {}) })),
+  ].filter((row) => row.targeted || row.neutral)
+}
+
 export const CONFIDENCE_RULES = ['F121-E1', 'F121-C', 'F162-Bis', 'F121-D', 'F121-E2', 'F121-C.2']
 
 /** Score de confiance automatique (V12) : libellé court, ou null si l’évaluation n’en a pas. */
@@ -574,5 +584,7 @@ export function confidenceSummary(confidence) {
   if (!confidence) return null
   if (confidence.score === null || confidence.score === undefined) return 'Non calculé'
   const format = (value) => Number(value).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-  return `${format(confidence.score)} %${confidence.threshold === undefined || confidence.threshold === null ? '' : ` (seuil ${format(confidence.threshold)} %)`}`
+  if (confidence.threshold === undefined || confidence.threshold === null) return `${format(confidence.score)} %`
+  const level = Number(confidence.score) >= Number(confidence.threshold) ? 'confiance élevée' : 'confiance faible'
+  return `${format(confidence.score)} % · ${level} (seuil ${format(confidence.threshold)} %)`
 }

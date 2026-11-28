@@ -48,7 +48,7 @@ class TwoSidedScanTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_by_default_a_drop_alone_with_a_large_gap_and_no_neutral_odds_is_a_justified_abstention_in_the_journal(): void
+    public function test_by_default_an_alert_without_confidence_score_is_a_justified_abstention_in_the_journal(): void
     {
         $this->assertDatabaseHas('settings', ['key' => 'rules.targeted_requires_gap_and_confidence', 'value' => '1']);
         $match = TrackedMatch::query()->create(['provider' => 'real', 'provider_match_id' => '601', 'home_team' => 'Rennes', 'away_team' => 'Racing', 'is_active' => true]);
@@ -62,8 +62,7 @@ class TwoSidedScanTest extends TestCase
         $this->assertSame(0, Alert::query()->count());
         $log = OpportunityLog::query()->where('event_type', 'evaluation')->sole();
         $this->assertSame('no_alert', $log->decision);
-        $this->assertStringStartsWith('Abstention : aucun pari à proposer, pari neutre Over 2.5 sans cote.', $log->reason);
-        $this->assertStringContainsString('Pari ciblé retiré : écart +1.50 supérieur à 0.50 (F121-G) et score de confiance non calculé', $log->reason);
+        $this->assertStringStartsWith('Abstention : score de confiance non calculé (seuil du pari neutre).', $log->reason);
     }
 
     public function test_the_away_team_falling_odds_alert_although_the_home_team_has_the_smaller_gap(): void

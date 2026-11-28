@@ -29,6 +29,7 @@ final readonly class RuleInput
      *                                                                                                                                                Phase et variation après un but, par équipe (complément 4).
      * @param  array<string, float>  $overLineOdds  Cotes Over du total de buts par ligne (« 1.5 » => 1.85), si le marché est disponible.
      * @param  bool  $vitalityUnavailable  Match suivi sans statistiques : la vitalité n’existe pas et son filtre n’est pas appliqué (à confirmer).
+     * @param  array{home: int, away: int}|null  $redCards  Cartons rouges de chaque équipe (une équipe avec un rouge n’est jamais la cible).
      * @param  array{status: string, signal: string|null, label: string, locked: string|null}|null  $f162Lock  Verrou F162-Bis après un
      *                                                                                                         but (annexe v3, section 6), null avant le premier but vu : F162-Bis suit alors la tendance sur 2 minutes.
      */
@@ -48,6 +49,7 @@ final readonly class RuleInput
         public array $overLineOdds = [],
         public bool $vitalityUnavailable = false,
         public ?array $f162Lock = null,
+        public ?array $redCards = null,
     ) {
         $phases = [$postGoalPhase, $sidePostGoal['home']['phase'] ?? null, $sidePostGoal['away']['phase'] ?? null];
         foreach ($phases as $phase) {

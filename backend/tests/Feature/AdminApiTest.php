@@ -327,6 +327,24 @@ class AdminApiTest extends TestCase
             ->assertJsonPath('byRule.F121-C.byType.targeted.manual.won', 2);
     }
 
+    public function test_statistics_compare_high_and_low_confidence_alerts(): void
+    {
+        $match = TrackedMatch::query()->create(['provider' => 'real', 'provider_match_id' => '78', 'home_team' => 'A', 'away_team' => 'B', 'is_active' => false]);
+        foreach ([[60.8, 'won'], [56.8, 'lost'], [27.0, 'lost'], [18.0, 'lost'], [null, 'won']] as [$score, $outcome]) {
+            $log = OpportunityLog::query()->create(['tracked_match_id' => $match->id, 'event_type' => 'evaluation', 'rule_id' => 'F162-Bis', 'selection' => 'home', 'decision' => 'alert', 'reason' => 'Test', 'evaluated_at' => now(), 'confidence' => $score === null ? null : ['score' => $score, 'threshold' => 55]]);
+            $log->alert()->create(['channel' => 'log', 'status' => 'sent', 'message' => 'Test'])
+                ->options()->create(['position' => 1, 'type' => 'targeted', 'label' => 'Prochain but', 'side' => 'home', 'outcome' => $outcome, 'outcome_source' => 'auto']);
+        }
+
+        $this->getJson(route('admin.api.statistics'))
+            ->assertOk()
+            ->assertJsonPath('byConfidence.élevée.targeted.auto.successRatePercent', 50)
+            ->assertJsonPath('byConfidence.faible.targeted.auto.lost', 2)
+            ->assertJsonPath('byConfidence.sans score.targeted.auto.won', 1)
+            ->assertJsonPath('byConfidenceBand.20-30.targeted.auto.lost', 1)
+            ->assertJsonPath('byConfidenceBand.55+.targeted.options', 2);
+    }
+
     public function test_dashboard_reports_simulation_and_does_not_invent_quota_or_scan_data(): void
     {
         $this->getJson(route('admin.api.dashboard'))

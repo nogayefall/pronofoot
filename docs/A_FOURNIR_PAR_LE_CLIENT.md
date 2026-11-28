@@ -15,7 +15,7 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
 
 - **Ordre de décision** : le complément 2 donne les données complètes des 10 situations (toutes passent) et un pseudo-code. L’ordre appliqué s’en écarte sur neuf points (F121-E2 en premier, F121-D avant les écarts, étape « hausse », équipe désignée, tendance non calculable…) : voir le tableau de [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md). À confirmer.
 - **Section 8 (annexe v3)** : la cote du pari neutre n’était connue que pour 82 alertes sur 417 ; avec « neutre seulement si sa cote existe », 284 alertes deviennent des abstentions. Faut-il afficher le neutre sans cote ?
-- **Score de confiance** : les paris ciblés gardés (confiance ≥ 55 %) gagnent 46,3 %, ceux retirés pour la confiance seule 47,2 % : le seuil ne sépare pas encore les bons des mauvais.
+- **Score de confiance** : sur 492 alertes, le pari ciblé gagne entre 45 et 52 % dans toutes les tranches ; le seuil de 30 % du pari ciblé ne le rend donc pas plus sûr. Le pari neutre passe de 70 % (sous 20 %) à 89 % (30 % et plus).
 - **Verrou F162-Bis** : « plus de 10 % = critique, 5 à 10 % = haute » n’existe pas dans le code avant un but (toujours Critique) ; à préciser.
 - **Règle des minutes restantes** (hors pseudo-code) : abstention s’il reste moins de 10 minutes ? Désactivée par défaut.
 - **Convergence** : l’annexe ne la mentionne pas ; elle est calculée mais ne bloque plus les alertes. Faut-il la remettre dans l’ordre de décision ?

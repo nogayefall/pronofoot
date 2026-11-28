@@ -38,6 +38,8 @@ final class AlertMessageFormatter
         ?float $confidence = null,
         array $options = [],
         bool $vitalityUnavailable = false,
+        ?float $confidenceThreshold = null,
+        ?string $note = null,
     ): string {
         $lines = [
             $this->levelTitle($level).' · valable jusqu’à '.$expiresAt->format('H:i'),
@@ -63,7 +65,10 @@ final class AlertMessageFormatter
                 .' | Tendance : '.$this->trend($trend);
         }
 
-        $lines[] = "Règle : {$rule}".($confidence === null ? '' : ' | Confiance : '.number_format($confidence, 0).' %');
+        $lines[] = "Règle : {$rule}".($confidence === null ? '' : ' | Confiance : '.number_format($confidence, 0).' %'.self::confidenceLabel($confidence, $confidenceThreshold));
+        if ($note !== null) {
+            $lines[] = $note;
+        }
         $lines[] = self::DISCLAIMER;
 
         return implode("\n", $lines);
@@ -107,6 +112,18 @@ final class AlertMessageFormatter
         $lines[] = 'Mode Plancher. Résultat probable, jamais garanti. Aucun pari n’est placé.';
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Étiquette de confiance : « élevée » si le score atteint le seuil de validation du profil, sinon « faible ».
+     */
+    public static function confidenceLabel(?float $confidence, ?float $threshold): string
+    {
+        if ($confidence === null || $threshold === null) {
+            return '';
+        }
+
+        return $confidence >= $threshold ? ' (confiance élevée)' : ' (confiance faible)';
     }
 
     /**

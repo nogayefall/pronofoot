@@ -7,6 +7,7 @@ final readonly class FootballMatch
     /**
      * @param  array<string, int|float|null|array<string, int|float|null>>  $statistics  Fake : valeurs plates ; API-Football : clés home et away, chacune avec shots, shots_on_target, corners et possession.
      * @param  array<string, int|float>  $exactScoreOdds
+     * @param  array{home: int, away: int}|null  $redCards  Cartons rouges (rouge direct ou second jaune) lus dans les événements du flux en direct.
      */
     public function __construct(
         public string $providerMatchId,
@@ -35,5 +36,6 @@ final readonly class FootballMatch
         public ?int $awayTeamId = null,
         public ?bool $inPlay = null,
         public ?string $statusShort = null,
+        public ?array $redCards = null,
     ) {}
 }

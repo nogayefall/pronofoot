@@ -44,6 +44,7 @@ class RuleSimulationController extends Controller
         $profile = isset($validated['rule_profile_id']) ? RuleProfile::query()->findOrFail($validated['rule_profile_id']) : null;
         // Sans profil choisi : réglages du Testeur, mais poids et seuil du profil actif pour le score de confiance.
         $activeProfile = $profile === null ? RuleProfile::query()->where('is_active', true)->first() : null;
+        $all = $settings->all();
         $configuration = $profile === null
             ? new RuleConfiguration(
                 trendSource: $validated['tendance_source'] ?? 'cote_suggeree',
@@ -52,7 +53,9 @@ class RuleSimulationController extends Controller
                     : 5.0,
                 minimumConvergenceScore: $activeProfile === null ? 75.0 : $configurationFactory->make($activeProfile)->minimumConvergenceScore,
                 methodWeights: is_array($activeProfile?->settings['method_weights'] ?? null) ? $activeProfile->settings['method_weights'] : [],
-                targetedRequiresGapAndConfidence: ($settings->all()['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
+                targetedRequiresGapAndConfidence: ($all['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
+                targetedMinimumConfidence: is_numeric($all['rules.targeted_min_confidence'] ?? null) ? (float) $all['rules.targeted_min_confidence'] : 30.0,
+                neutralMinimumConfidence: is_numeric($all['rules.neutral_min_confidence'] ?? null) ? (float) $all['rules.neutral_min_confidence'] : 20.0,
             )
             : $configurationFactory->make($profile);
         $result = $ruleEngine->evaluate($input, $configuration);

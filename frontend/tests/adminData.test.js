@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, sourceRate } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -308,10 +308,20 @@ test('sourceRate shows the rate and the counts of one result origin', () => {
   assert.equal(sourceRate({ won: 108, lost: 2 }).replace(/\s/g, ' '), '98,2 % (108 / 110)')
 })
 
+test('confidenceStatisticsRows lists the confidence levels then the score bands that have results', () => {
+  const rows = confidenceStatisticsRows({
+    byConfidence: { 'élevée': { targeted: { auto: { won: 1, lost: 1 } } }, faible: { neutral: { auto: { won: 3, lost: 1 } } } },
+    byConfidenceBand: { '55+': { targeted: { auto: { won: 1, lost: 1 } } }, '20-30': { neutral: { auto: { won: 3, lost: 1 } } } },
+  })
+  assert.deepEqual(rows.map((row) => row.label), ['Confiance élevée (≥ seuil du profil)', 'Confiance faible', 'Score 20 à 30 %', 'Score 55 % et plus'])
+  assert.deepEqual(confidenceStatisticsRows(null), [])
+})
+
 test('confidenceSummary shows the automatic confidence score with its threshold', () => {
   assert.equal(confidenceSummary(null), null)
   assert.equal(confidenceSummary({ score: null, threshold: 55 }), 'Non calculé')
-  assert.equal(confidenceSummary({ score: 37, threshold: 55 }).replace(/\s/g, ' '), '37,0 % (seuil 55,0 %)')
+  assert.equal(confidenceSummary({ score: 37, threshold: 55 }).replace(/\s/g, ' '), '37,0 % · confiance faible (seuil 55,0 %)')
+  assert.equal(confidenceSummary({ score: 55, threshold: 55 }).replace(/\s/g, ' '), '55,0 % · confiance élevée (seuil 55,0 %)')
 })
 
 test('plancherSummary shows the scan, the list, the floor and the bets with their low value flag', () => {

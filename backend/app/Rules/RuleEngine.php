@@ -9,9 +9,9 @@ namespace App\Rules;
  * F121-D (match ouvert), vitalité. Puis la règle F121 est appliquée aux DEUX équipes : prochain but à domicile
  * (score h+1-a) et à l’extérieur (h-a+1), chacune avec son écart et sa tendance (forte baisse F162-Bis, hausse,
  * écart négatif F121-E1, écart trop grand F121-G, petit écart). Après un but, le complément 4 s’applique à chaque équipe.
- * Annexe v3, section 8 (paramètre, activé par défaut) : une seule équipe en signal → pari ciblé seulement si son écart
- * <= seuil F121-G ET score de confiance >= seuil du profil ; le pari neutre est indépendant (le scan ne le garde que si
- * sa cote existe). Aucun des deux : abstention.
+ * Section 8 (paramètre, activé par défaut ; seuils du 28 novembre 2026) : score de confiance sous le seuil du pari neutre
+ * (20 %) → abstention ; jusqu’au seuil du pari ciblé (30 %) → neutre seul ; au-delà → ciblé (si écart <= seuil F121-G) +
+ * neutre. Le scan ne garde le neutre que si sa cote existe. Une équipe avec un carton rouge n’est jamais la cible.
  *
  * Options d’une alerte (règle du client) : si une seule équipe donne un signal, deux options — ciblée « prochain but de
  * l’équipe » puis neutre « un but de plus dans le match » (Over buts actuels + 0,5). Si les deux équipes donnent un signal,
@@ -265,6 +265,14 @@ final class RuleEngine
             return $finish(false, (count($outcomes) === 2 ? 'Abstention pour les deux équipes. ' : 'Abstention. ').$summary, $outcomes);
         }
 
+        // Section 8 : sous le seuil du pari neutre, aucun pari.
+        if ($configuration->targetedRequiresGapAndConfidence && ($convergence === null || $convergence < $configuration->neutralMinimumConfidence)) {
+            $reason = 'Abstention : '.$this->confidenceText($convergence, $configuration->neutralMinimumConfidence).' (seuil du pari neutre).';
+            $steps[] = ['step' => 'targeted_gate', 'outcome' => 'abstention', 'reason' => $reason];
+
+            return $finish(false, $reason.' '.$summary, $outcomes);
+        }
+
         if (in_array('convergence', $configuration->pipeline, true)) {
             if ($convergence === null || $convergence <= $configuration->minimumConvergenceScore) {
                 $reason = $convergence === null
@@ -277,7 +285,7 @@ final class RuleEngine
         }
 
         $neutral = $this->neutralOption($input);
-        if (count($alerts) === 1 && ($withheld = $this->targetedWithheld($alerts[0], $configuration, $convergence)) !== null) {
+        if (count($alerts) === 1 && ($withheld = $this->targetedWithheld($alerts[0], $configuration, $convergence, $input)) !== null) {
             // Section 8 : pari ciblé retiré, pari neutre seul (gardé par le scan seulement si sa cote existe).
             $winner = $alerts[0];
             $steps[] = ['step' => 'targeted_gate', 'outcome' => 'neutral_only', 'reason' => $withheld, 'side' => $winner->side];
@@ -333,24 +341,30 @@ final class RuleEngine
     }
 
     /**
-     * Section 8 de l’annexe v3 : motif du retrait du pari ciblé (écart au-delà du seuil F121-G, ou score de confiance sous
-     * le seuil du profil, ou non calculé), ou null si le pari ciblé est gardé.
+     * Section 8 : motif du retrait du pari ciblé (carton rouge, écart au-delà du seuil F121-G, score de confiance sous le
+     * seuil du pari ciblé ou non calculé), ou null si le pari ciblé est gardé.
      */
-    private function targetedWithheld(SideOutcome $winner, RuleConfiguration $configuration, ?float $confidence): ?string
+    private function confidenceText(?float $confidence, float $threshold): string
     {
+        $format = fn (float $value): string => number_format($value, 1, ',', '');
+
+        return $confidence === null ? 'score de confiance non calculé' : 'score de confiance '.$format($confidence).' % inférieur à '.$format($threshold).' %';
+    }
+
+    private function targetedWithheld(SideOutcome $winner, RuleConfiguration $configuration, ?float $confidence, RuleInput $input): ?string
+    {
+        // Carton rouge : toujours appliqué, même sans la règle de la section 8.
+        $red = (int) ($input->redCards[$winner->side] ?? 0);
         if (! $configuration->targetedRequiresGapAndConfidence) {
-            return null;
+            return $red > 0 ? 'l’équipe a reçu un carton rouge' : null;
         }
 
-        $reasons = [];
+        $reasons = $red > 0 ? ['l’équipe a reçu un carton rouge'] : [];
         if ($winner->gap === null || $winner->gap > $configuration->abstentionGapThreshold) {
             $reasons[] = 'écart '.($winner->gap === null ? 'non calculable' : SideOutcome::signed($winner->gap, 2)).' supérieur à '.number_format($configuration->abstentionGapThreshold, 2, '.', '').' (F121-G)';
         }
-        if ($confidence === null || $confidence < $configuration->minimumConvergenceScore) {
-            $format = fn (float $value): string => number_format($value, 1, ',', '');
-            $reasons[] = $confidence === null
-                ? 'score de confiance non calculé'
-                : 'score de confiance '.$format($confidence).' % inférieur à '.$format($configuration->minimumConvergenceScore).' %';
+        if ($confidence === null || $confidence < $configuration->targetedMinimumConfidence) {
+            $reasons[] = $this->confidenceText($confidence, $configuration->targetedMinimumConfidence).' (seuil du pari ciblé)';
         }
 
         return $reasons === [] ? null : implode(' et ', $reasons);
