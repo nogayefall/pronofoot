@@ -87,7 +87,7 @@ Autres points à confirmer :
 
 ## Annexe « Quoi coder v3 », sections 6 à 9 (28 novembre 2026)
 
-Le module Plancher + (sections 1 à 5) n’est pas codé.
+Le module Plancher+ (sections 1 à 5) est codé depuis le 29 novembre 2026 : voir « Module Plancher+ » plus bas.
 
 **Section 8 : pari ciblé ou neutre** (`rules.targeted_requires_gap_and_confidence`, activé ; remplace le réglage du 25 novembre). **Seuils modifiés par le client le 28 novembre 2026** (le seuil du profil ne sert plus ici) :
 
@@ -211,6 +211,31 @@ Seul le mode **Plancher** est codé (`plancher()`, `proposer()`, `scan_du_moment
 **Constat en direct (API réelle, 23 novembre 2026, 14 h UTC, 8 matchs à la mi-temps).** Les cotes live existent pendant la pause : statut `stopped` = vrai, bet 23 avec 14 à 20 scores ouverts (les scores lointains suspendus), bet 36 et bet 25 ouverts. Mais pour 7 matchs sur 8, chaque marché ne donne qu’**une seule ligne** (la ligne principale, parfois un quart de ligne 1.25 ou 2.25 dans bet 36) ; un seul match avait toute l’échelle (3.5 à 7.5). Conséquence : la ligne du pari prudent (la plus basse) manque souvent ; le pari est alors écarté (« cote absente ou verrouillée ») et le Journal le dit.
 
 **Tests.** Les 6 matchs réels du document (Getafe, Atalanta–Inter, Marseille–Le Mans, Chicago–Charlotte, Anderlecht–OHL, Paris FC–Angers) donnent exactement la liste, le total_max, le plancher et les paris du tableau ; Getafe avec la ligne 3.5 déjà posée ne propose que Over 2.5 ; Chicago à 2-1 ne propose rien.
+
+## Module Plancher+ (annexe client « Quoi coder v3 », sections 1 à 5, 29 novembre 2026)
+
+Module **séparé** du Plancher, qui reste inchangé : deux étiquettes, deux lignes de Journal, deux types d’option. Classe pure `GoalFloorPlus`, appelée par le scan réel (`GoalFloorPlusScanService`). Choix du client du 29 novembre 2026 : **lecture unique** (comme le document) et **scan de suivi toutes les 5 minutes** (au lieu du seul scan vers 5').
+
+| Élément | Règle appliquée | Réglage |
+|---|---|---|
+| T_P | Même calcul que le Plancher : plus grand total des scores atteignables de cote ≤ 8.00 (inclus). Liste vide : T_P absent. | `plancher_plus.score_odds_limit` |
+| T_U | À 0-0 : Under 2.5 → buts (échelle A). Avec au moins un but : Under 4.5 → buts de plus (échelle B) + buts marqués. Cote absente ou verrouillée : T_U absent. | `plancher_plus.under25_scale`, `plancher_plus.under45_scale` (**provisoires**) |
+| Échelle A | moins de 1.40 → 1 ; 1.40 à 2.49 → 2 ; 2.50 à 3.49 → 3 ; 3.50 à 4.49 → 4 ; 4.50 et plus → 5. Réglage : liste des bornes `[1.4, 2.5, 3.5, 4.5]`, borne incluse dans le palier supérieur. | idem |
+| Échelle B | moins de 1.35 → 1 ; 1.35 à 1.99 → 2 ; 2.00 à 2.99 → 3 ; 3.00 et plus → 4. Réglage : `[1.35, 2, 3]`. | idem |
+| N | min(T_P, T_U). Une seule lecture : on la prend, « lecture unique » au Journal avec la source manquante. Aucune : rien. \|T_P − T_U\| > 1 : « confiance faible » (affiché, pas bloqué). | `plancher_plus.reading_gap_max` |
+| Pari | **Central** Over (N − 0.5) ou **prudent** Over (N − 1.5), un seul selon le réglage (point ouvert 6, **provisoire**, central par défaut). Ligne déjà acquise, déjà posée par le Plancher+ sur ce match ou sans cote : écartée, raison au Journal. Cote < 1.25 : « valeur faible ». | `plancher_plus.bet_line`, `plancher_plus.low_value_odds` |
+| Scans | **Départ** : 1re mi-temps, minute 3 à 11. **Suivi** : toutes les 5 minutes de jeu après le scan précédent, en 1re et 2e mi-temps (premier scan d’un match suivi après la 11e). **Pause** : statut mi-temps, indépendant de F121-E2. Jamais au relevé d’un but. | `plancher_plus.depart_minute_from/to`, `plancher_plus.scan_suivi_enabled`, `plancher_plus.suivi_interval_minutes`, `plancher_plus.scan_pause_enabled` |
+| Suivi et pause | Logique de `scan_pause()` avec N de référence = dernier N calculé : buts ≥ N de référence → un but de plus Over (g + 0.5) s’il reste au moins un but, sinon rien ; même N → confirmer (pari reposé seulement s’il n’a jamais été posé, par exemple faute de cote) ; restant < 1 → rien ; sinon nouvelle suggestion. | — |
+| Telegram | Titre « PLANCHER+ · scan … » : T_P, T_U (cote Under lue), N, action, pari et cote, lecture unique, confiance faible. Désactivable : Journal seulement. | `plancher_plus.notify` |
+| Journal | Ligne « Plancher+ » par scan : minute, score, T_P et nombre de scores à ce total, T_U, cote et échelle, N, N de référence, confiance faible, lecture unique, action, pari et cote ou pari écarté. Colonnes de test sans décider : Plancher élargi (scores ≤ 9.00) et buts de plus selon l’Under (1/cote de chaque ligne, par différence). | `plancher_plus.wide_score_odds_limit` |
+| Résultat | Option `plancher_plus_central` ou `plancher_plus_prudent`, notée à la fin du match comme le Plancher (gagnée si le total final dépasse la ligne), valable jusqu’à la fin du match, jamais invalidée par un but. | — |
+| Statistiques | Tableau « Plancher et Plancher+ » : une colonne par pari (Plancher central, prudent ; Plancher+), avec paris, matchs, gagnés, perdus, taux, cote moyenne et **gain net pour une mise de 1** à la cote réelle. | — |
+
+**Pas de doublon.** Le Plancher+ ne repose jamais une ligne qu’il a déjà posée sur ce match, quelle que soit la décision notée. Il ne tient pas compte des lignes du Plancher ni de l’option neutre : les deux modules proposent chacun leur pari pour pouvoir les comparer.
+
+**Coût en requêtes.** Les lignes Over/Under viennent des mêmes appels que le Plancher : `odds/live?bet=25` et `bet=36`, 2 requêtes par passage où un scan est dû, communes à tous les matchs suivis et au Plancher. Pour un match seul : départ, environ 8 suivis en 1re mi-temps, la pause, environ 9 suivis en 2e mi-temps (temps additionnel compris), soit environ 19 scans et **jusqu’à 40 requêtes par match** (moins quand deux matchs ou le Plancher scannent au même passage). Les scores exacts (bet 23) sont lus de toute façon. Avec le suivi désactivé : départ et pause, 4 requêtes au plus.
+
+**Tests.** Les 10 exemples réels du document (Arsenal–Dortmund à Konyaspor–Besiktas) donnent exactement T_P, T_U, N et le pari du tableau ; les quatre cas de la pause (Pachuca, Anderlecht, Marseille, rien) sont testés, ainsi que le scan réel (départ, suivi, but, nouvelle suggestion), le partage des requêtes avec le Plancher, la lecture unique, le résultat et la comparaison.
 
 ## Score de confiance automatique (document client V12, 22 novembre 2026)
 

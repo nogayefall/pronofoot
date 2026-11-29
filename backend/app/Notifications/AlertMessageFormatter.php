@@ -115,6 +115,41 @@ final class AlertMessageFormatter
     }
 
     /**
+     * Scan Plancher+ (annexe « Quoi coder v3 ») : T_P, T_U (et la cote Under lue), N, action et pari proposé.
+     *
+     * @param  array<string, mixed>  $scan  Résultat de GoalFloorPlus::scan() avec un pari proposé.
+     */
+    public function goalFloorPlus(string $homeTeam, string $awayTeam, int $homeScore, int $awayScore, ?int $minute, string $kind, array $scan, float $scoreOddsLimit): string
+    {
+        $title = match ($kind) {
+            'depart' => 'PLANCHER+ · scan de départ',
+            'pause' => 'PLANCHER+ · scan de la pause',
+            default => 'PLANCHER+ · scan de suivi',
+        };
+        $proposal = $scan['proposal'];
+        $lines = [
+            $title,
+            $this->matchLine($homeTeam, $awayTeam, $homeScore, $awayScore, $minute),
+            'T_P '.($scan['tp'] ?? 'absent').' · T_U '.($scan['tu'] === null ? 'absent' : $scan['tu'].' (Under '.$scan['underLine'].' à '.self::odds((float) $scan['underOdds']).')')
+                .' · N = '.$scan['n'],
+        ];
+        if ($scan['action'] !== 'proposer') {
+            $lines[] = 'À ce scan : '.$scan['action'];
+        }
+        $lines[] = ($proposal['type'] === 'prudent' ? 'Pari prudent' : 'Pari central').' : '.$proposal['bet'].' @'.self::odds($proposal['odds'])
+            .($proposal['lowValue'] ? ' (valeur faible)' : '');
+        if ($scan['singleReading']) {
+            $lines[] = 'Lecture unique : '.($scan['tp'] === null ? 'aucun score ≤ '.$this->decimal($scoreOddsLimit) : 'pas de cote Under '.$scan['underLine']).'.';
+        }
+        if ($scan['lowConfidence']) {
+            $lines[] = 'Confiance faible : T_P et T_U s’écartent de plus d’un but.';
+        }
+        $lines[] = 'Mode Plancher+. Résultat probable, jamais garanti. Aucun pari n’est placé.';
+
+        return implode("\n", $lines);
+    }
+
+    /**
      * Étiquette de confiance : « élevée » si le score atteint le seuil de validation du profil, sinon « faible ».
      */
     public static function confidenceLabel(?float $confidence, ?float $threshold): string

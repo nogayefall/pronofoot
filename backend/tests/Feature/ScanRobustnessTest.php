@@ -39,6 +39,8 @@ class ScanRobustnessTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Plancher+ (annexe v3) désactivé : ces tests portent sur d’autres scans et comptent les requêtes et les alertes.
+        Setting::query()->where('key', 'plancher_plus.enabled')->update(['value' => '0']);
         // Les scénarios fictifs déclenchent leur alerte par une baisse seule avec un écart de 1.10 : réglage désactivé ici
         // (il est testé dans StrongDropGapTest et TwoSidedScanTest).
         Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);

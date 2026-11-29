@@ -256,6 +256,12 @@ Détails et tableaux : [`CONFORMITE_PHASE1.md`](./CONFORMITE_PHASE1.md). Guide d
 - **Reste à faire** : HTTPS dès qu’un nom de domaine pointe vers le serveur (modèle `deploy/nginx/pronofoot.conf` et certbot), puis `SESSION_SECURE_COOKIE=true` et `php artisan config:cache`. En attendant, le site est en HTTP : le mot de passe circule sans chiffrement.
 - `admin:create` affiche désormais ses erreurs de saisie en français : sans fichier de traduction Laravel, un mot de passe trop court affichait la clé brute `validation.min.string`.
 
+### Module Plancher+ (29 novembre 2026)
+
+- Annexe « Quoi coder v3 », sections 1 à 5 : N = min(T_P, T_U), lecture unique, échelles Under A et B provisoires en paramètres, pari central ou prudent, scans de départ, de suivi (toutes les 5 minutes de jeu) et de la pause. Module séparé du Plancher, qui reste inchangé.
+- Alerte Telegram « PLANCHER+ », ligne de Journal « Plancher+ » avec les colonnes de test, résultat automatique et tableau de comparaison Plancher / Plancher+ (taux, cote moyenne, gain net) dans Statistiques.
+- Coût : 2 requêtes par scan (bet 25 et 36), partagées entre les matchs et avec le Plancher ; jusqu’à 40 par match seul. Détail dans [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md).
+
 ## Guide de démarrage et de test local
 
 ### 1. Démarrer les deux serveurs et ouvrir la connexion

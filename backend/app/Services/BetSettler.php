@@ -16,7 +16,7 @@ use Carbon\CarbonImmutable;
  *    lectures donnent un résultat différent, les événements du match départagent.
  *  - Over 4.5 (F121-D) : gagnée si le total final est de 5 buts ou plus.
  *  - Over 0.5 2e mi-temps (F121-E2) : gagnée si au moins un but est marqué en 2e mi-temps (prolongation exclue).
- *  - Plancher central / prudent (Over N.5 sur le total du match) : gagnée si le total final dépasse la ligne.
+ *  - Plancher et Plancher+, central / prudent (Over N.5 sur le total du match) : gagnée si le total final dépasse la ligne.
  *  - Match arrêté, abandonné ou annulé : annulée.
  *
  * Paramètres (confirmés par le client) : validité jusqu’à la fin du match ou pendant la durée de l’alerte (ciblée, neutre) ;
@@ -68,7 +68,7 @@ final class BetSettler
                 'neutral' => $this->overLine($option['line'] ?? 'Over '.($base['home'] + $base['away'] + 0.5), $base, $withinValidity),
                 'over45' => $this->finalTotal($base, $counted) >= 5 ? 'won' : 'lost',
                 'halftime_over05' => $this->halftimeGoal($base, $regulation),
-                'plancher_central', 'plancher_prudent' => $this->overLine($option['line'] ?? null, $base, $counted),
+                'plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent' => $this->overLine($option['line'] ?? null, $base, $counted),
                 default => null,
             };
         }

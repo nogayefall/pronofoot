@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { Fragment, useId } from 'react'
 
 const ICON_PATHS = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
@@ -243,6 +243,27 @@ export function PlancherDetails({ summary }) {
       {summary.skipped.length > 0 && <p className="plancher-note">Écartés : {summary.skipped.join(' · ')}</p>}
       {summary.unders && <p className="plancher-note num">{summary.unders}</p>}
       <p className="plancher-note">{summary.bets.length ? (summary.notified ? 'Alerte Telegram envoyée.' : 'Telegram désactivé pour ce scan : Journal seulement.') : 'Aucun pari proposé.'} Résultat probable, jamais garanti.</p>
+    </div>
+  )
+}
+
+/**
+ * Détail d’un scan Plancher+ dans le Journal : T_P, T_U, N, action, pari et colonnes de test (sans décider).
+ */
+export function PlancherPlusDetails({ summary }) {
+  if (!summary) return null
+
+  return (
+    <div className="plancher">
+      <p className="plancher-title"><strong>{summary.title}</strong>{summary.moment && <span className="num"> · {summary.moment}</span>}</p>
+      <p className="num">{summary.tp}</p>
+      <p className="num">{summary.tu}</p>
+      <p className="num"><strong>{summary.n}</strong>{summary.flags.map((flag) => <Fragment key={flag}> <Pill tone="high" dot={false}>{flag}</Pill></Fragment>)}</p>
+      {summary.action && <p>Action : {summary.action}</p>}
+      {summary.bet && <ul className="plancher-bets"><li><span>{summary.bet.label}</span> <strong className="num">{summary.bet.text}</strong>{summary.bet.lowValue && <> <Pill tone="high" dot={false}>Valeur faible</Pill></>}</li></ul>}
+      {summary.skipped && <p className="plancher-note">Écarté : {summary.skipped}</p>}
+      {summary.tests && <p className="plancher-note num">Test, sans décider : {summary.tests}</p>}
+      <p className="plancher-note">{summary.bet ? (summary.notified ? 'Alerte Telegram envoyée.' : 'Telegram désactivé : Journal seulement.') : 'Aucun pari proposé.'} Résultat probable, jamais garanti.</p>
     </div>
   )
 }

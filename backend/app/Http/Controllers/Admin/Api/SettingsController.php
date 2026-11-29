@@ -74,6 +74,20 @@ final class SettingsController extends Controller
         'plancher.notify_soixante' => '1',
         'plancher.score_odds_limit' => '8.00',
         'plancher.low_value_odds' => '1.25',
+        'plancher_plus.enabled' => '1',
+        'plancher_plus.depart_minute_from' => '3',
+        'plancher_plus.depart_minute_to' => '11',
+        'plancher_plus.scan_suivi_enabled' => '1',
+        'plancher_plus.suivi_interval_minutes' => '5',
+        'plancher_plus.scan_pause_enabled' => '1',
+        'plancher_plus.notify' => '1',
+        'plancher_plus.bet_line' => 'central',
+        'plancher_plus.score_odds_limit' => '8.00',
+        'plancher_plus.low_value_odds' => '1.25',
+        'plancher_plus.reading_gap_max' => '1',
+        'plancher_plus.wide_score_odds_limit' => '9.00',
+        'plancher_plus.under25_scale' => '[1.4,2.5,3.5,4.5]',
+        'plancher_plus.under45_scale' => '[1.35,2,3]',
     ];
 
     public function index(): JsonResponse
@@ -240,6 +254,10 @@ final class SettingsController extends Controller
             throw new InvalidArgumentException('La validité du pari doit être « match » (fin du match) ou « alert » (durée de l’alerte).');
         }
 
+        if ($setting->key === 'plancher_plus.bet_line' && ! in_array($value, ['central', 'prudent'], true)) {
+            throw new InvalidArgumentException('Le pari Plancher+ doit être « central » (Over N − 0.5) ou « prudent » (Over N − 1.5).');
+        }
+
         return $value;
     }
 
@@ -256,6 +274,7 @@ final class SettingsController extends Controller
             'rules.vitality_normalization_references' => (new VitalityCalculator)->assertValidScale($value),
             'rules.decision_pipeline' => new RuleConfiguration(pipeline: array_values($value)),
             'scan.auto_league_ids' => $this->assertLeagueIds($value),
+            'plancher_plus.under25_scale', 'plancher_plus.under45_scale' => $this->assertOddsScale($value),
             default => null,
         };
 
@@ -271,6 +290,26 @@ final class SettingsController extends Controller
             if (! is_int($leagueId) || $leagueId < 1) {
                 throw new InvalidArgumentException('Chaque identifiant de ligue doit être un entier positif.');
             }
+        }
+    }
+
+    /**
+     * Échelle Under du Plancher+ : bornes de cote croissantes, supérieures à 1 (moins de la 1re borne → 1 but).
+     *
+     * @param  array<mixed>  $value
+     */
+    private function assertOddsScale(array $value): void
+    {
+        if ($value === [] || count($value) > 10 || ! array_is_list($value)) {
+            throw new InvalidArgumentException('L’échelle doit être une liste de 1 à 10 cotes, par exemple [1.4, 2.5, 3.5, 4.5].');
+        }
+
+        $previous = 1.0;
+        foreach ($value as $bound) {
+            if ((! is_int($bound) && ! is_float($bound)) || $bound <= $previous) {
+                throw new InvalidArgumentException('Les cotes de l’échelle doivent être croissantes et supérieures à 1.');
+            }
+            $previous = (float) $bound;
         }
     }
 

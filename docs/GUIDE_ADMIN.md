@@ -64,6 +64,8 @@ Chaque match ajouté consomme des requêtes chez le fournisseur : suivez seuleme
 
 Il propose deux paris sur le total du match : **central** Over (total_max − 0.5) et **prudent** Over (total_max − 1.5) quand le plancher est d’au moins 2 buts. Une cote sous 1.25 est marquée **Valeur faible**. Une ligne déjà posée sur ce match (par un scan précédent ou par l’option neutre d’une alerte) ou déjà gagnée n’est pas reproposée. Le message Telegram commence par « PLANCHER ». Les fenêtres, chaque scan et chaque envoi Telegram se règlent dans **Paramètres** (lignes « Plancher »). Résultat probable, jamais garanti.
 
+**Mode Plancher+.** Un second module, séparé du Plancher, demande deux avis et garde le plus bas : **T_P**, le total tiré des scores exacts (comme le Plancher), et **T_U**, le total tiré de la cote Under (Under 2.5 à 0-0, Under 4.5 dès qu’un but est marqué). **N** est le plus bas des deux ; s’il n’y a qu’un avis, PronoFoot le prend et écrit « lecture unique ». Il propose un seul pari : **central** Over (N − 0.5), ou **prudent** Over (N − 1.5) si vous le choisissez dans Paramètres. Scans : au départ (3e à 11e minute), puis toutes les 5 minutes de jeu, et à la pause. À chaque scan suivant, il confirme le pari, propose une nouvelle ligne, ou « un but de plus » si le total annoncé est déjà atteint. Une ligne déjà posée par le Plancher+ n’est jamais reposée. Le message Telegram commence par « PLANCHER+ ». Les échelles qui convertissent la cote Under en buts et le choix central ou prudent sont marqués **Provisoire** dans Paramètres : ils seront recalibrés avec le Journal. Résultat probable, jamais garanti.
+
 ## 4. Lire le Journal
 
 Chaque ligne correspond à un moment où PronoFoot a regardé un match.
@@ -78,7 +80,7 @@ Chaque ligne correspond à un moment où PronoFoot a regardé un match.
 | Justification | La raison en clair, par exemple « La cote est stable : abstention » ou « Match “mort” : vitalité inférieure au minimum ». |
 | Options : décision et résultat | Pour chaque option de l’alerte (ciblée, neutre, Over 4.5, Over 0.5 en 2e mi-temps, Plancher central et prudent) : votre **décision** (Jouée, Ignorée, Non renseignée) et le **résultat** (Gagnée, Perdue, Annulée, En attente). |
 
-Une ligne de règle **Plancher** montre le scan (départ, pause ou soixante), la liste ≤ 8.00, le total_max, le plancher, les paris avec leur cote et la mention « Valeur faible », les paris écartés et pourquoi, puis l’Under 2.5 et l’Under de la ligne au-dessus du total_max. Filtre « Règle » : tapez **Plancher** ; filtre « État » : **Non envoyée (Plancher)** pour les scans dont Telegram est désactivé.
+Une ligne de règle **Plancher** montre le scan (départ, pause ou soixante), la liste ≤ 8.00, le total_max, le plancher, les paris avec leur cote et la mention « Valeur faible », les paris écartés et pourquoi, puis l’Under 2.5 et l’Under de la ligne au-dessus du total_max. Une ligne **Plancher+** montre T_P (et le nombre de scores à ce total), T_U (avec la cote Under lue), N, les mentions « Lecture unique » et « Confiance faible », l’action du scan, le pari et sa cote, puis deux colonnes de test qui ne décident rien (Plancher élargi à 9.00, buts de plus selon l’Under). Filtre « Règle » : tapez **Plancher** ou **Plancher+** ; filtre « État » : **Non envoyée (Plancher, Plancher+)** pour les scans dont Telegram est désactivé.
 
 Sous la justification, « Score de confiance : 37,0 % (seuil 55,0 %) » s’ouvre pour afficher le détail par règle (score, poids, contribution, explication).
 
@@ -90,7 +92,7 @@ Le filtre en haut de page permet d’afficher seulement les alertes envoyées, e
 - **Neutre** « Un but de plus » : se note sur sa ligne (Over = buts au moment de l’alerte + 0,5), gagnée si le total final du match dépasse la ligne. Un but annulé ne compte pas.
 - **Over 4.5** (F121-D) : gagnée si le match finit avec 5 buts ou plus.
 - **Over 0.5 en 2e mi-temps** (F121-E2) : gagnée si au moins un but est marqué en 2e mi-temps.
-- **Plancher central / prudent** (Over N.5) : gagné si le total final du match dépasse la ligne. Ces paris restent valables après un but, jusqu’à la fin du match.
+- **Plancher et Plancher+, central / prudent** (Over N.5) : gagné si le total final du match dépasse la ligne. Ces paris restent valables après un but, jusqu’à la fin du match. Le tableau « Plancher et Plancher+ » des Statistiques les compare côte à côte, avec le gain net pour une mise de 1 à la cote réelle.
 - Match arrêté, abandonné ou annulé : **Annulée**, sans effet sur les statistiques.
 
 Vous pouvez corriger un résultat dans la liste : il passe en **Manuel** et n’est plus recalculé. Indiquez aussi si vous avez **joué** l’option : les Statistiques donnent un taux sur vos seules options jouées. Les taux des résultats **automatiques** et des résultats **notés à la main** y sont affichés séparément. Règles confirmées par le client : le pari reste valable jusqu’à la fin du match (les 15 minutes ne concernent que l’expiration de l’alerte), la prolongation compte comme le temps réglementaire, et les tirs au but ne comptent jamais. Ces deux réglages restent modifiables dans Paramètres.

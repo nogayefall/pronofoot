@@ -167,6 +167,7 @@ const JOURNAL_INCIDENTS = {
   match_finished: 'Match terminé : suivi arrêté',
   penalty_shootout: 'Tirs au but : pas d’analyse',
   plancher_scan: 'Plancher : aucun pari',
+  plancher_plus_scan: 'Plancher+ : aucun pari',
 }
 
 const JOURNAL_DECISIONS = {
@@ -182,6 +183,7 @@ const JOURNAL_DECISIONS = {
  */
 export function journalDecisionLabel({ decision, eventType }) {
   if (eventType === 'plancher_scan' && decision === 'alert') return 'Plancher'
+  if (eventType === 'plancher_plus_scan' && decision === 'alert') return 'Plancher+'
   if (decision === 'no_alert') {
     return eventType === 'evaluation' ? 'Abstention' : (JOURNAL_INCIDENTS[eventType] ?? 'Incident')
   }
@@ -195,6 +197,7 @@ const ALERT_LEVELS = {
   'SIGNAL MI-TEMPS': ['halftime', 'Signal Mi-temps'],
   'PARI NEUTRE': ['neutral', 'Pari Neutre'],
   PLANCHER: ['neutral', 'Plancher'],
+  'PLANCHER+': ['neutral', 'Plancher+'],
 }
 
 const LEVEL_SEVERITY = ['critical', 'high', 'halftime', 'neutral', 'other']
@@ -495,6 +498,8 @@ export const OPTION_TYPE_LABELS = {
   halftime_over05: 'Over 0.5 2e MT (F121-E2)',
   plancher_central: 'Plancher central',
   plancher_prudent: 'Plancher prudent',
+  plancher_plus_central: 'Plancher+ central',
+  plancher_plus_prudent: 'Plancher+ prudent',
 }
 
 export const PLANCHER_SCAN_LABELS = { depart: 'départ', pause: 'pause (E2)', soixante: 'soixante' }
@@ -538,6 +543,48 @@ export function plancherSummary(plancher) {
     ].filter(Boolean).join(' · '),
     notified: plancher.notified === true,
   }
+}
+
+export const PLANCHER_PLUS_SCAN_LABELS = { depart: 'départ', suivi: 'suivi', pause: 'pause' }
+
+/**
+ * Scan Plancher+ du Journal (annexe « Quoi coder v3 », section 5) : T_P (et le nombre de scores à ce total), T_U (et la
+ * cote Under lue), N, confiance faible, lecture unique, action, pari et cote ; colonnes de test sans décider (Plancher
+ * élargi, répartition des buts restants par les cotes Under).
+ */
+export function plancherPlusSummary(plancher) {
+  if (!plancher) return null
+  const limit = formatOdds(plancher.scoreOddsLimit ?? 8)
+  const proposal = plancher.proposal
+  const distribution = (plancher.distribution ?? []).filter((row) => row.percent !== null && row.percent !== undefined)
+
+  return {
+    title: `Mode Plancher+ · scan ${PLANCHER_PLUS_SCAN_LABELS[plancher.scan] ?? plancher.scan}`,
+    moment: [plancher.minute === null || plancher.minute === undefined ? null : `${plancher.minute}'`, plancher.score].filter(Boolean).join(' · '),
+    tp: plancher.tp === null || plancher.tp === undefined ? `T_P absent (aucun score ≤ ${limit})` : `T_P ${plancher.tp} (${plancher.tpCount} score${plancher.tpCount > 1 ? 's' : ''} ≤ ${limit} à ce total)`,
+    tu: plancher.tu === null || plancher.tu === undefined ? `T_U absent (pas de cote Under ${plancher.underLine})` : `T_U ${plancher.tu} (Under ${plancher.underLine} à ${formatOdds(plancher.underOdds)}, échelle ${plancher.scale})`,
+    n: plancher.n === null || plancher.n === undefined ? 'N absent' : `N = ${plancher.n}${plancher.reference === null || plancher.reference === undefined ? '' : ` (référence ${plancher.reference})`}`,
+    flags: [plancher.singleReading ? 'Lecture unique' : null, plancher.lowConfidence ? 'Confiance faible' : null].filter(Boolean),
+    action: plancher.action ?? null,
+    bet: proposal ? { label: proposal.type === 'prudent' ? 'Pari prudent' : 'Pari central', text: `${proposal.bet} @${formatOdds(proposal.odds)}`, lowValue: proposal.lowValue === true } : null,
+    skipped: plancher.skipped ? `${plancher.skipped.bet} : ${plancher.skipped.reason}` : null,
+    tests: [
+      plancher.wide ? `Plancher élargi (≤ ${formatOdds(plancher.wide.limit)}) : ${plancher.wide.tp ?? 'absent'}` : null,
+      distribution.length ? `Buts de plus selon l’Under : ${distribution.map((row) => `${row.goals} → ${String(row.percent).replace('.', ',')} %`).join(', ')}` : null,
+    ].filter(Boolean).join(' · '),
+    notified: plancher.notified === true,
+  }
+}
+
+/**
+ * Comparaison Plancher / Plancher+ des statistiques : une colonne par pari, dans l'ordre du tableau.
+ */
+export function goalFloorComparisonColumns(statistics) {
+  const comparison = statistics?.goalFloorComparison ?? {}
+
+  return ['plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent']
+    .filter((type) => comparison[type] && (comparison[type].options > 0 || type === 'plancher_central' || type === 'plancher_plus_central'))
+    .map((type) => ({ type, label: OPTION_TYPE_LABELS[type], ...comparison[type] }))
 }
 
 export const OPTION_DECISIONS = [['unset', 'Non renseignée'], ['played', 'Jouée'], ['ignored', 'Ignorée']]

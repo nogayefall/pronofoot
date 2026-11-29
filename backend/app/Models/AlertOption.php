@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class AlertOption extends Model
 {
-    public const TYPES = ['targeted', 'neutral', 'over45', 'halftime_over05', 'plancher_central', 'plancher_prudent'];
+    public const TYPES = ['targeted', 'neutral', 'over45', 'halftime_over05', 'plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent'];
 
     public const DECISIONS = ['played', 'ignored', 'unset'];
 

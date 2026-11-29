@@ -14,9 +14,14 @@ use Illuminate\Http\Request;
  * 2e mi-temps, Plancher central et prudent), sur toutes les options (résultat automatique) et sur les seules options marquées « jouées ».
  * Les résultats automatiques et ceux notés à la main sont aussi donnés séparément (auto, manual), ainsi que par niveau
  * de confiance de l’alerte (élevée si le score atteint le seuil du profil, sinon faible) et par tranche de score.
+ * Comparaison Plancher / Plancher+ (annexe « Quoi coder v3 », section 5) : une colonne par pari, avec le gain net pour
+ * une mise de 1 à la cote réelle de chaque pari (gagné : cote − 1 ; perdu : −1).
  */
 final class AdminStatisticsController extends Controller
 {
+    /** Paris comparés : Plancher (central, prudent) et Plancher+ (central ou prudent, selon le réglage). */
+    private const GOAL_FLOOR_TYPES = ['plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent'];
+
     public function __invoke(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -26,7 +31,7 @@ final class AdminStatisticsController extends Controller
         $dateFilter = fn ($query) => $query
             ->when(isset($validated['date_from']), fn ($query) => $query->whereDate('evaluated_at', '>=', $validated['date_from']))
             ->when(isset($validated['date_to']), fn ($query) => $query->whereDate('evaluated_at', '<=', $validated['date_to']));
-        $alertLogs = OpportunityLog::query()->whereHas('alert')->tap($dateFilter)->with('alert.options')->get(['id', 'rule_id', 'selection', 'outcome', 'confidence']);
+        $alertLogs = OpportunityLog::query()->whereHas('alert')->tap($dateFilter)->with('alert.options')->get(['id', 'tracked_match_id', 'rule_id', 'selection', 'outcome', 'confidence']);
 
         $options = collect();
         foreach ($alertLogs as $log) {
@@ -41,7 +46,7 @@ final class AdminStatisticsController extends Controller
             }
 
             foreach ($alertOptions as $option) {
-                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source, 'level' => $level, 'band' => $band]);
+                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source, 'level' => $level, 'band' => $band, 'odds' => $option->odds, 'match' => $log->tracked_match_id]);
             }
         }
 
@@ -79,6 +84,7 @@ final class AdminStatisticsController extends Controller
             'byType' => $options->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions)),
             'byConfidence' => $options->groupBy('level')->map(fn ($levelOptions) => $levelOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
             'byConfidenceBand' => $options->groupBy('band')->map(fn ($bandOptions) => $bandOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
+            'goalFloorComparison' => collect(self::GOAL_FLOOR_TYPES)->mapWithKeys(fn (string $type): array => [$type => $this->goalFloorBlock($options->where('type', $type))]),
             'refusalsByFilter' => $refusals,
         ]);
     }
@@ -104,6 +110,32 @@ final class AdminStatisticsController extends Controller
                 'lost' => $played->where('outcome', 'lost')->count(),
                 'successRatePercent' => $this->rate($played),
             ],
+        ];
+    }
+
+    /**
+     * Colonne de la comparaison Plancher / Plancher+ : paris, matchs, résultats, taux, cote moyenne et gain net (mise 1).
+     *
+     * @return array<string, mixed>
+     */
+    private function goalFloorBlock($options): array
+    {
+        $priced = $options->filter(fn (array $option): bool => is_numeric($option['odds'] ?? null));
+        $decided = $priced->whereIn('outcome', ['won', 'lost']);
+        $net = $decided->sum(fn (array $option): float => $option['outcome'] === 'won' ? (float) $option['odds'] - 1 : -1.0);
+
+        return [
+            'options' => $options->count(),
+            'matches' => $options->pluck('match')->unique()->count(),
+            'won' => $options->where('outcome', 'won')->count(),
+            'lost' => $options->where('outcome', 'lost')->count(),
+            'cancelled' => $options->where('outcome', 'cancelled')->count(),
+            'pending' => $options->where('outcome', 'pending')->count(),
+            'successRatePercent' => $this->rate($options),
+            ...$this->bySource($options),
+            'averageOdds' => $priced->isEmpty() ? null : round($priced->avg(fn (array $option): float => (float) $option['odds']), 3),
+            'netUnits' => $decided->isEmpty() ? null : round($net, 3),
+            'settledWithOdds' => $decided->count(),
         ];
     }
 

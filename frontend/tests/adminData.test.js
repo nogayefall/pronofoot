@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -355,4 +355,43 @@ test('parseAlertMessage reads a Plancher alert with its central and prudent bets
   assert.equal(parsed.minute, 45)
   assert.equal(parsed.bet, 'Over 3.5 @2.064')
   assert.deepEqual(parsed.options.map((option) => option.label), ['Pari central', 'Pari prudent'])
+})
+
+test('plancherPlusSummary shows T_P, T_U, N, the action, the bet and the test columns', () => {
+  assert.equal(plancherPlusSummary(null), null)
+  const summary = plancherPlusSummary({
+    mode: 'Plancher+', scan: 'suivi', minute: 16, score: '1-0', scoreOddsLimit: 8, tp: 3, tpCount: 1, tu: 3, underLine: '4.5', underOdds: 1.5, scale: 'B', n: 3, reference: 2,
+    singleReading: false, lowConfidence: true, action: 'nouvelle suggestion', proposal: { type: 'central', bet: 'Over 2.5', odds: 1.62, lowValue: false }, skipped: null,
+    wide: { limit: 9, tp: 4 }, distribution: [{ goals: 0, percent: 25 }, { goals: 1, percent: 30.5 }, { goals: 2, percent: null }], notified: true,
+  })
+  assert.equal(summary.title, 'Mode Plancher+ · scan suivi')
+  assert.equal(summary.moment, "16' · 1-0")
+  assert.equal(summary.tp, 'T_P 3 (1 score ≤ 8.00 à ce total)')
+  assert.equal(summary.tu, 'T_U 3 (Under 4.5 à 1.50, échelle B)')
+  assert.equal(summary.n, 'N = 3 (référence 2)')
+  assert.deepEqual(summary.flags, ['Confiance faible'])
+  assert.deepEqual(summary.bet, { label: 'Pari central', text: 'Over 2.5 @1.62', lowValue: false })
+  assert.equal(summary.tests, 'Plancher élargi (≤ 9.00) : 4 · Buts de plus selon l’Under : 0 → 25 %, 1 → 30,5 %')
+
+  const single = plancherPlusSummary({ scan: 'depart', tp: null, tpCount: 0, tu: 4, underLine: '2.5', underOdds: 3.545, scale: 'A', n: 4, reference: null, singleReading: true, action: 'proposer', proposal: null, skipped: { bet: 'Over 3.5', reason: 'cote absente ou verrouillée' } })
+  assert.equal(single.tp, 'T_P absent (aucun score ≤ 8.00)')
+  assert.deepEqual(single.flags, ['Lecture unique'])
+  assert.equal(single.skipped, 'Over 3.5 : cote absente ou verrouillée')
+  assert.equal(single.bet, null)
+})
+
+test('Plancher+ alerts, journal lines and the comparison columns', () => {
+  assert.equal(journalDecisionLabel({ decision: 'alert', eventType: 'plancher_plus_scan' }), 'Plancher+')
+  assert.equal(journalDecisionLabel({ decision: 'no_alert', eventType: 'plancher_plus_scan' }), 'Plancher+ : aucun pari')
+  const parsed = parseAlertMessage("PLANCHER+ · scan de départ\nArsenal - Dortmund  0-0  5'\nT_P 3 · T_U 2 (Under 2.5 à 2.16) · N = 2\nPari central : Over 1.5 @1.236 (valeur faible)\nMode Plancher+. Résultat probable, jamais garanti. Aucun pari n’est placé.")
+  assert.equal(parsed.label, 'Plancher+')
+  assert.equal(parsed.bet, 'Over 1.5 @1.236 (valeur faible)')
+
+  const columns = goalFloorComparisonColumns({ goalFloorComparison: {
+    plancher_central: { options: 4, won: 2, lost: 2 }, plancher_prudent: { options: 0 },
+    plancher_plus_central: { options: 3, won: 3, lost: 0, netUnits: 0.6 }, plancher_plus_prudent: { options: 0 },
+  } })
+  assert.deepEqual(columns.map((column) => column.label), ['Plancher central', 'Plancher+ central'])
+  assert.equal(sourceRate(columns[1]), '100,0 % (3 / 3)')
+  assert.deepEqual(goalFloorComparisonColumns({}), [])
 })

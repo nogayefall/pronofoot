@@ -45,7 +45,7 @@ class ScanService
 
     private ?OddsFeed $cachedOddsFeed = null;
 
-    /** Le flux de cotes gardé contient les lignes Over/Under du total du match (mode Plancher). */
+    /** Le flux de cotes gardé contient les lignes Over/Under du total du match (Plancher et Plancher+). */
     private bool $cachedOddsHasGoalLines = false;
 
     public function __construct(
@@ -57,6 +57,7 @@ class ScanService
         private readonly VitalityCalculator $vitalityCalculator = new VitalityCalculator,
         private readonly AlertMessageFormatter $messageFormatter = new AlertMessageFormatter,
         private readonly GoalFloorScanService $goalFloor = new GoalFloorScanService,
+        private readonly GoalFloorPlusScanService $goalFloorPlus = new GoalFloorPlusScanService,
     ) {}
 
     public function runOnce(int $scanNumber = 0, bool $forceRefresh = true): ScanPassResult
@@ -195,12 +196,14 @@ class ScanService
         $effectiveOddsInterval = $goalWindowActive ? $goalInterval : $oddsInterval;
         $profile = RuleProfile::query()->where('is_active', true)->first();
         $configuration = $profile === null ? null : $this->ruleConfigurationFactory->make($profile, $settingValues);
-        // Mode Plancher : scans dus à ce relevé (jamais au relevé d’un but). Les lignes Over/Under du total du match ne
-        // sont demandées que dans ce cas.
+        // Plancher et Plancher+ : scans dus à ce relevé (jamais au relevé d’un but). Les lignes Over/Under du total du
+        // match ne sont demandées que dans ce cas, une fois pour tous les matchs du passage.
         $floorScans = $this->dueGoalFloorScans($trackedMatches, $footballMatches, $settingValues, $configuration?->isActive('F121-E2') === true);
+        $floorPlusScans = $this->dueGoalFloorPlusScans($trackedMatches, $footballMatches, $settingValues);
+        $goalLinesNeeded = $floorScans !== [] || $floorPlusScans !== [];
         $oddsDue = $forceRefresh
             || $goalCount > 0
-            || ($floorScans !== [] && ! $this->cachedOddsHasGoalLines)
+            || ($goalLinesNeeded && ! $this->cachedOddsHasGoalLines)
             || $this->cachedOddsFeed === null
             || $this->lastOddsFetchAt === null
             || $this->lastOddsFetchAt->addSeconds($effectiveOddsInterval)->lessThanOrEqualTo($now);
@@ -218,7 +221,7 @@ class ScanService
 
                     return $match instanceof FootballMatch && strcasecmp($match->status, 'Halftime') === 0;
                 });
-                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $floorScans !== []);
+                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $goalLinesNeeded);
                 $this->rememberProviderStatus('odds', [
                     'driver' => $oddsFeed->driver,
                     'requestsUsed' => $oddsFeed->requestsUsed,
@@ -230,7 +233,7 @@ class ScanService
                 if ($oddsFeed->reachable === true && $oddsFeed->exactScoreMarketAvailable) {
                     $this->cachedOddsFeed = $oddsFeed;
                     $this->lastOddsFetchAt = $now;
-                    $this->cachedOddsHasGoalLines = $floorScans !== [] && $oddsFeed->overUnderMarketAvailable === true;
+                    $this->cachedOddsHasGoalLines = $goalLinesNeeded && $oddsFeed->overUnderMarketAvailable === true;
                 } else {
                     $oddsUnavailableReason = $oddsFeed->statusMessage;
                     $oddsFailureEventType = ! $oddsFeed->exactScoreMarketAvailable
@@ -277,6 +280,8 @@ class ScanService
         $alertsCreated = 0;
         /** @var list<array{0: TrackedMatch, 1: MatchSnapshot, 2: FootballMatch, 3: OddsMatch, 4: string}> $floorCandidates */
         $floorCandidates = [];
+        /** @var list<array{0: TrackedMatch, 1: MatchSnapshot, 2: FootballMatch, 3: OddsMatch|null, 4: string}> $floorPlusCandidates */
+        $floorPlusCandidates = [];
         $snapshotsStored = 0;
         $errors = 0;
 
@@ -332,6 +337,14 @@ class ScanService
                 if ($floorScan !== null && $oddsMatch !== null && $oddsMatch->exactScoreOdds !== [] && $this->cachedOddsHasGoalLines
                     && ($floorScan === 'pause' || ($oddsMatch->stopped !== true && $footballMatch->stopped !== true))) {
                     $floorCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorScan];
+                }
+
+                // Scan Plancher+ : lignes Over/Under lues à ce passage. Un match absent du flux de cotes est quand même
+                // scanné (N absent, inscrit au Journal) pour ne pas redemander les lignes à chaque passage.
+                $floorPlusScan = $floorPlusScans[$trackedMatch->id] ?? null;
+                if ($floorPlusScan !== null && $this->cachedOddsHasGoalLines
+                    && ($floorPlusScan === 'pause' || ($oddsMatch?->stopped !== true && $footballMatch->stopped !== true))) {
+                    $floorPlusCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan];
                 }
 
                 if (! $isDue) {
@@ -451,6 +464,16 @@ class ScanService
             }
         }
 
+        foreach ($floorPlusCandidates as [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan]) {
+            try {
+                $floorPlusResult = $this->goalFloorPlus->scan($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan, $settingValues, $profile, $now);
+                $alertsCreated += $floorPlusResult['alert'] ? 1 : 0;
+            } catch (Throwable $exception) {
+                $errors++;
+                $this->recordProcessingError($trackedMatch, $exception, $now);
+            }
+        }
+
         return new ScanPassResult(
             count($trackedMatches),
             $snapshotsStored,
@@ -535,6 +558,33 @@ class ScanService
             }
 
             $scan = $this->goalFloor->dueScan($trackedMatch, $footballMatch, $settings, $e2Active);
+            if ($scan !== null) {
+                $scans[$trackedMatch->id] = $scan;
+            }
+        }
+
+        return $scans;
+    }
+
+    /**
+     * Scans Plancher+ dus à ce relevé, par match suivi (hors matchs dont un but vient d’être détecté).
+     *
+     * @param  Collection<int, TrackedMatch>  $trackedMatches
+     * @param  array<string, FootballMatch|OddsMatch>  $footballMatches
+     * @param  array<string, int|float|bool|array|string|null>  $settings
+     * @return array<int, string>
+     */
+    private function dueGoalFloorPlusScans(Collection $trackedMatches, array $footballMatches, array $settings): array
+    {
+        $scans = [];
+        foreach ($trackedMatches as $trackedMatch) {
+            $footballMatch = $footballMatches[$trackedMatch->provider_match_id] ?? null;
+            if (! $footballMatch instanceof FootballMatch || in_array($trackedMatch->id, $this->goalMatchIds, true)
+                || $footballMatch->homeScore === null || $footballMatch->awayScore === null) {
+                continue;
+            }
+
+            $scan = $this->goalFloorPlus->dueScan($trackedMatch, $footballMatch, $settings);
             if ($scan !== null) {
                 $scans[$trackedMatch->id] = $scan;
             }
@@ -1395,11 +1445,11 @@ class ScanService
         CarbonImmutable $now,
         ?FootballMatch $footballMatch = null,
     ): void {
-        // Les alertes Plancher (Over sur le total du match) restent valables après un but.
+        // Les alertes Plancher et Plancher+ (Over sur le total du match) restent valables après un but.
         $alerts = Alert::query()
             ->whereIn('status', ['queued', 'sent'])
             ->whereHas('opportunityLog', fn ($query) => $query->where('tracked_match_id', $trackedMatch->id)
-                ->where(fn ($rule) => $rule->whereNull('rule_id')->orWhere('rule_id', '!=', GoalFloorScanService::RULE_ID)))
+                ->where(fn ($rule) => $rule->whereNull('rule_id')->orWhereNotIn('rule_id', [GoalFloorScanService::RULE_ID, GoalFloorPlusScanService::RULE_ID])))
             ->get();
         $adminWasAlerted = $alerts->contains(fn (Alert $alert): bool => $alert->status === 'sent');
 

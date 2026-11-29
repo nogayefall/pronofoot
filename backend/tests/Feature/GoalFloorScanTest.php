@@ -48,6 +48,8 @@ class GoalFloorScanTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Plancher+ (annexe v3) désactivé : ces tests portent sur d’autres scans et comptent les requêtes et les alertes.
+        Setting::query()->where('key', 'plancher_plus.enabled')->update(['value' => '0']);
         config([
             'services.pronofoot.football_driver' => 'real',
             'services.pronofoot.odds_driver' => 'api_football',

@@ -248,6 +248,26 @@ class AdminApiTest extends TestCase
         $this->assertDatabaseMissing('settings', ['key' => 'rules.open_match_scores']);
     }
 
+    public function test_plancher_plus_scales_and_bet_line_are_validated_and_reset_to_the_document_values(): void
+    {
+        $this->patchJson(route('admin.api.settings.update'), [
+            'settings' => ['plancher_plus.under25_scale' => [1.3, 2.4, 3.6, 4.6], 'plancher_plus.bet_line' => 'prudent'],
+        ])->assertOk();
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under25_scale', 'value' => '[1.3,2.4,3.6,4.6]']);
+
+        foreach ([[2.5, 1.4], [0.9, 2], [], ['1.4']] as $scale) {
+            $this->patchJson(route('admin.api.settings.update'), ['settings' => ['plancher_plus.under45_scale' => $scale]])
+                ->assertUnprocessable();
+        }
+        $this->patchJson(route('admin.api.settings.update'), ['settings' => ['plancher_plus.bet_line' => 'large']])
+            ->assertUnprocessable();
+
+        $this->postJson(route('admin.api.settings.reset'))->assertOk();
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under25_scale', 'value' => '[1.4,2.5,3.5,4.5]']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under45_scale', 'value' => '[1.35,2,3]']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.bet_line', 'value' => 'central']);
+    }
+
     public function test_rule_profile_only_accepts_defined_rules_and_persists_weights(): void
     {
         $this->putJson(route('admin.api.rule-profile.update'), [

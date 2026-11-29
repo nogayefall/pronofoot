@@ -13,6 +13,12 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
   - Scan de départ à 3 minutes jamais testé, scan de la 60e « logique à confirmer » (points ouverts 1 et 2 du document).
   - Cotes en direct : la plupart des matchs n’ont qu’une ligne Over/Under ; le pari prudent sera souvent écarté faute de cote. Faut-il une autre source pour les lignes basses ?
 
+- **Plancher+ (29 novembre 2026)** :
+  - Échelles Under A et B provisoires (document v3) : à recalibrer avec le Journal, sur 20 à 30 matchs.
+  - Pari central (N − 0.5) ou prudent (N − 1.5) : central par défaut, à décider avec les premiers chiffres.
+  - Suivi toutes les 5 minutes : jusqu’à 40 requêtes par match seul (2 par scan, partagées entre les matchs et avec le Plancher). Le document ne prévoyait que le départ et la pause (4 requêtes au plus).
+  - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
+
 - **Ordre de décision** : le complément 2 donne les données complètes des 10 situations (toutes passent) et un pseudo-code. L’ordre appliqué s’en écarte sur neuf points (F121-E2 en premier, F121-D avant les écarts, étape « hausse », équipe désignée, tendance non calculable…) : voir le tableau de [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md). À confirmer.
 - **Section 8 (annexe v3)** : la cote du pari neutre n’était connue que pour 82 alertes sur 417 ; avec « neutre seulement si sa cote existe », 284 alertes deviennent des abstentions. Faut-il afficher le neutre sans cote ?
 - **Score de confiance** : sur 492 alertes, le pari ciblé gagne entre 45 et 52 % dans toutes les tranches ; le seuil de 30 % du pari ciblé ne le rend donc pas plus sûr. Le pari neutre passe de 70 % (sous 20 %) à 89 % (30 % et plus).
