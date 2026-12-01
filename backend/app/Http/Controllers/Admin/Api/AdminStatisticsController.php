@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\OpportunityLog;
+use App\Services\ApiRequestCounter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -86,6 +87,7 @@ final class AdminStatisticsController extends Controller
             'byConfidenceBand' => $options->groupBy('band')->map(fn ($bandOptions) => $bandOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
             'goalFloorComparison' => collect(self::GOAL_FLOOR_TYPES)->mapWithKeys(fn (string $type): array => [$type => $this->goalFloorBlock($options->where('type', $type))]),
             'refusalsByFilter' => $refusals,
+            'apiRequests' => app(ApiRequestCounter::class)->days($validated['date_from'] ?? null, $validated['date_to'] ?? null),
         ]);
     }
 

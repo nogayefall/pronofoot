@@ -77,7 +77,7 @@ final class SettingsController extends Controller
         'plancher_plus.enabled' => '1',
         'plancher_plus.depart_minute_from' => '3',
         'plancher_plus.depart_minute_to' => '11',
-        'plancher_plus.scan_suivi_enabled' => '1',
+        'plancher_plus.scan_suivi_enabled' => '0',
         'plancher_plus.suivi_interval_minutes' => '5',
         'plancher_plus.scan_pause_enabled' => '1',
         'plancher_plus.notify' => '1',
@@ -88,6 +88,7 @@ final class SettingsController extends Controller
         'plancher_plus.wide_score_odds_limit' => '9.00',
         'plancher_plus.under25_scale' => '[1.4,2.5,3.5,4.5]',
         'plancher_plus.under45_scale' => '[1.35,2,3]',
+        'plancher_plus.under_ignored_from_goals' => '3',
     ];
 
     public function index(): JsonResponse

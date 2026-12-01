@@ -133,6 +133,9 @@ final class AlertMessageFormatter
             'T_P '.($scan['tp'] ?? 'absent').' · T_U '.($scan['tu'] === null ? 'absent' : $scan['tu'].' (Under '.$scan['underLine'].' à '.self::odds((float) $scan['underOdds']).')')
                 .' · N = '.$scan['n'],
         ];
+        if ($scan['tuIgnored'] ?? false) {
+            $lines[] = 'T_U ignoré ('.$scan['underIgnoredFromGoals'].' buts ou plus) : N = T_P seul.';
+        }
         if ($scan['action'] !== 'proposer') {
             $lines[] = 'À ce scan : '.$scan['action'];
         }

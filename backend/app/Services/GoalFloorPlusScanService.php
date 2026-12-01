@@ -192,6 +192,7 @@ final class GoalFloorPlusScanService
             $this->scale($settings, 'plancher_plus.under45_scale', GoalFloorPlus::SCALE_B),
             ($settings['plancher_plus.bet_line'] ?? 'central') === 'prudent' ? 'prudent' : 'central',
             $this->decimal($settings, 'plancher_plus.wide_score_odds_limit', 9.00),
+            $this->integer($settings, 'plancher_plus.under_ignored_from_goals', 3),
         );
     }
 
@@ -205,7 +206,8 @@ final class GoalFloorPlusScanService
         $text = "Plancher+, scan {$scan} : "
             .'T_P '.($details['tp'] === null ? "absent (aucun score ≤ {$limit})" : "{$details['tp']} ({$details['tpCount']} score".($details['tpCount'] > 1 ? 's' : '').' à ce total)')
             .' ; T_U '.($details['tu'] === null ? "absent (pas de cote Under {$details['underLine']})" : "{$details['tu']} (Under {$details['underLine']} à ".AlertMessageFormatter::odds($details['underOdds']).", échelle {$details['scale']})")
-            .' ; N '.($details['n'] ?? 'absent');
+            .($details['tuIgnored'] ? " ; T_U ignoré ({$details['underIgnoredFromGoals']} buts ou plus)" : '')
+            .' ; N '.($details['n'] ?? 'absent').($details['tuIgnored'] ? ' (T_P seul)' : '');
         if ($details['singleReading']) {
             $text .= ' (lecture unique)';
         }

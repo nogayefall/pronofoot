@@ -16,7 +16,9 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
 - **Plancher+ (29 novembre 2026)** :
   - Échelles Under A et B provisoires (document v3) : à recalibrer avec le Journal, sur 20 à 30 matchs.
   - Pari central (N − 0.5) ou prudent (N − 1.5) : central par défaut, à décider avec les premiers chiffres.
-  - Suivi toutes les 5 minutes : jusqu’à 40 requêtes par match seul (2 par scan, partagées entre les matchs et avec le Plancher). Le document ne prévoyait que le départ et la pause (4 requêtes au plus).
+  - Suivi toutes les 5 minutes : désactivé le 1er décembre 2026 (départ et pause seulement, 4 requêtes au plus par match). Le réactiver coûte jusqu’à 40 requêtes par match seul.
+  - Échelle B : elle ignore les buts déjà marqués (à 4-0, l’Under 4.5 veut dire « plus aucun but »). En attendant, T_U est ignoré à partir de 3 buts (réglage provisoire). Faut-il une échelle par nombre de buts, ou lire l’Under de la ligne buts + 1.5 ?
+  - T_P prend le total le plus haut des scores ≤ 8.00 : à la pause du 30 novembre, le pari central demandait souvent 2 buts de plus, à une cote de 1.80 à 1.90 (environ une chance sur deux). Est-ce bien le « plancher » voulu ?
   - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
 
 - **Ordre de décision** : le complément 2 donne les données complètes des 10 situations (toutes passent) et un pseudo-code. L’ordre appliqué s’en écarte sur neuf points (F121-E2 en premier, F121-D avant les écarts, étape « hausse », équipe désignée, tendance non calculable…) : voir le tableau de [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md). À confirmer.

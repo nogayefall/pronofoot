@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceStatisticsRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
+import { createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceStatisticsRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
 import { AlertCard, AlertOptionsEditor, Brand, ConfidenceBreakdown, PlancherDetails, PlancherPlusDetails, ReasonText, EmptyState, Icon, MetricCard, Pill, ScanModeControl, Section, VitalityBar } from './ui'
 import './App.css'
 
@@ -44,7 +44,7 @@ const ruleDescriptions = [
 ]
 
 // Réglages provisoires du Plancher+ (annexe v3) : échelles Under A et B, choix du pari, à recalibrer avec le Journal.
-const PROVISIONAL_SETTINGS = ['plancher_plus.under25_scale', 'plancher_plus.under45_scale', 'plancher_plus.bet_line']
+const PROVISIONAL_SETTINGS = ['plancher_plus.under25_scale', 'plancher_plus.under45_scale', 'plancher_plus.bet_line', 'plancher_plus.under_ignored_from_goals']
 
 const settingLabels = {
   'scan.odds_interval_seconds': 'Fréquence de lecture des cotes (secondes)',
@@ -111,6 +111,7 @@ const settingLabels = {
   'plancher_plus.wide_score_odds_limit': 'Plancher+ : Plancher élargi (test)',
   'plancher_plus.under25_scale': 'Plancher+ : échelle A (Under 2.5 → buts)',
   'plancher_plus.under45_scale': 'Plancher+ : échelle B (Under 4.5 → buts de plus)',
+  'plancher_plus.under_ignored_from_goals': 'Plancher+ : T_U ignoré à partir de … buts',
   'rules.f121x_enabled': 'F121-X : pari neutre sur écart croisé (à confirmer)',
   'rules.f121x_cross_gap_max': 'F121-X : écart croisé maximal (à confirmer)',
   'rules.follow_leader_enabled': 'F121-C.2 : suivre l’équipe qui mène de 2 buts (à confirmer)',
@@ -173,7 +174,8 @@ const settingDescriptions = {
   'plancher_plus.enabled': 'Module séparé du Plancher (annexe v3) : N = le plus bas de T_P (scores exacts) et T_U (cotes Under). Une seule lecture disponible : on la prend (« lecture unique »).',
   'plancher_plus.depart_minute_from': 'Minute incluse.',
   'plancher_plus.depart_minute_to': 'Minute incluse.',
-  'plancher_plus.scan_suivi_enabled': 'Après le départ, un scan toutes les N minutes de jeu, en 1re et en 2e mi-temps, jamais au relevé d’un but. Désactivé : départ et pause seulement (comme le document).',
+  'plancher_plus.scan_suivi_enabled': 'Après le départ, un scan toutes les N minutes de jeu, en 1re et en 2e mi-temps, jamais au relevé d’un but. Désactivé par défaut depuis le 1er décembre 2026 : départ et pause seulement (comme le document).',
+  'plancher_plus.under_ignored_from_goals': 'À partir de ce nombre de buts marqués, l’Under 4.5 ne dit plus combien de buts restent (à 4-0, il veut dire « plus aucun but ») : T_U est écrit au Journal mais N = T_P seul.',
   'plancher_plus.suivi_interval_minutes': 'Chaque scan dû demande les lignes Over/Under (2 requêtes, communes à tous les matchs du passage et au Plancher).',
   'plancher_plus.scan_pause_enabled': 'Statut mi-temps : confirmer, nouvelle suggestion, un but de plus ou rien. Indépendant de F121-E2.',
   'plancher_plus.notify': 'Désactivé : le scan est seulement inscrit au Journal (les paris sont quand même notés en fin de match).',
@@ -1012,6 +1014,11 @@ function App() {
               <Section title="Plancher et Plancher+" aside="Une colonne par pari, résultats automatiques et notés à la main réunis. Gain net : mise de 1 par pari à sa cote réelle (gagné : cote − 1 ; perdu : −1). À comparer sur 20 à 30 matchs (annexe v3).">
                 <div className="panel panel-flush">
                   {goalFloorComparisonColumns(statistics).some((column) => column.options > 0) ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Mesure</th>{goalFloorComparisonColumns(statistics).map((column) => <th scope="col" key={column.type}>{column.label}</th>)}</tr></thead><tbody>{[['Paris', (column) => column.options], ['Matchs', (column) => column.matches], ['Gagnés', (column) => column.won], ['Perdus', (column) => column.lost], ['En attente', (column) => column.pending], ['Taux de réussite', (column) => sourceRate(column)], ['Taux automatique', (column) => sourceRate(column.auto)], ['Cote moyenne', (column) => column.averageOdds === null || column.averageOdds === undefined ? '—' : String(column.averageOdds).replace('.', ',')], ['Gain net (mise 1)', (column) => column.netUnits === null || column.netUnits === undefined ? '—' : `${column.netUnits > 0 ? '+' : ''}${String(column.netUnits).replace('.', ',')}`]].map(([label, value]) => <tr key={label}><th scope="row">{label}</th>{goalFloorComparisonColumns(statistics).map((column) => <td className="num" key={column.type}>{value(column)}</td>)}</tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Pas encore de paris Plancher ou Plancher+" message="Les paris sont notés automatiquement à la fin de chaque match." />}
+                </div>
+              </Section>
+              <Section title="Requêtes API par jour" aside="Toutes les requêtes envoyées à API-Football, comptées par PronoFoot, par jour UTC (le quota du fournisseur repart à zéro à minuit UTC). 14 derniers jours, ou la période filtrée.">
+                <div className="panel panel-flush">
+                  {apiRequestRows(statistics).length ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Jour (UTC)</th><th scope="col">Requêtes</th><th scope="col">Échecs de connexion</th><th scope="col">Par type</th></tr></thead><tbody>{apiRequestRows(statistics).map((row) => <tr key={row.key}><td className="num cell-nowrap">{row.day}</td><td className="num"><strong>{row.total}</strong></td><td className="num">{row.failures}</td><td className="num">{row.detail}</td></tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Aucune requête comptée" message="Le compteur démarre au déploiement du 1er décembre 2026." />}
                 </div>
               </Section>
               <Section title="Réussite par niveau de confiance" aside="Taux des résultats automatiques. Confiance élevée : score au moins égal au seuil du profil (55 %). Seuils de la section 8 : neutre à partir de 20 %, ciblé à partir de 30 %.">

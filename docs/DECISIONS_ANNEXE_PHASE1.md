@@ -231,9 +231,16 @@ Module **séparé** du Plancher, qui reste inchangé : deux étiquettes, deux li
 | Résultat | Option `plancher_plus_central` ou `plancher_plus_prudent`, notée à la fin du match comme le Plancher (gagnée si le total final dépasse la ligne), valable jusqu’à la fin du match, jamais invalidée par un but. | — |
 | Statistiques | Tableau « Plancher et Plancher+ » : une colonne par pari (Plancher central, prudent ; Plancher+), avec paris, matchs, gagnés, perdus, taux, cote moyenne et **gain net pour une mise de 1** à la cote réelle. | — |
 
+**Ajustements du 1er décembre 2026** (en attendant la réponse du client, après l’analyse des paris du 30 novembre) :
+
+- **T_U ignoré à partir de 3 buts** (`plancher_plus.under_ignored_from_goals` = 3, **provisoire**) : l’échelle B lit l’Under 4.5 comme des « buts de plus » sans tenir compte des buts marqués ; à 4-0, l’Under 4.5 veut dire « plus aucun but » (Benfica – Famalicão, 82e : Under 4.5 à 1.615 converti en +2 buts). À partir du seuil, T_U est calculé et écrit au Journal (« T_U ignoré (3 buts ou plus) ») mais **N = T_P seul** ; ni « lecture unique » ni « confiance faible ». T_P absent : rien.
+- **Suivi toutes les 5 minutes désactivé** par défaut et en production (`plancher_plus.scan_suivi_enabled` = 0, réglage conservé) : il reste le scan de départ et le scan de la pause, comme le document. Coût : 4 requêtes par match au plus, souvent partagées avec le Plancher.
+
 **Pas de doublon.** Le Plancher+ ne repose jamais une ligne qu’il a déjà posée sur ce match, quelle que soit la décision notée. Il ne tient pas compte des lignes du Plancher ni de l’option neutre : les deux modules proposent chacun leur pari pour pouvoir les comparer.
 
 **Coût en requêtes.** Les lignes Over/Under viennent des mêmes appels que le Plancher : `odds/live?bet=25` et `bet=36`, 2 requêtes par passage où un scan est dû, communes à tous les matchs suivis et au Plancher. Pour un match seul : départ, environ 8 suivis en 1re mi-temps, la pause, environ 9 suivis en 2e mi-temps (temps additionnel compris), soit environ 19 scans et **jusqu’à 40 requêtes par match** (moins quand deux matchs ou le Plancher scannent au même passage). Les scores exacts (bet 23) sont lus de toute façon. Avec le suivi désactivé : départ et pause, 4 requêtes au plus.
+
+**Compteur de requêtes API (1er décembre 2026).** Toutes les requêtes envoyées à API-Football sont comptées par jour (UTC, comme la remise à zéro du quota) et par type (`fixtures (live)`, `fixtures/statistics`, `odds/live bet=23`…), quel que soit l’appelant, à partir des événements du client HTTP. Un échec de connexion est compté à part. Table `api_request_counts` ; affichage dans **Statistiques**, section « Requêtes API par jour » (14 derniers jours ou période filtrée). Le compteur ne bloque jamais un scan.
 
 **Tests.** Les 10 exemples réels du document (Arsenal–Dortmund à Konyaspor–Besiktas) donnent exactement T_P, T_U, N et le pari du tableau ; les quatre cas de la pause (Pachuca, Anderlecht, Marseille, rien) sont testés, ainsi que le scan réel (départ, suivi, but, nouvelle suggestion), le partage des requêtes avec le Plancher, la lecture unique, le résultat et la comparaison.
 

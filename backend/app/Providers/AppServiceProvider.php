@@ -9,6 +9,10 @@ use App\Providers\Fake\FakeOddsProvider;
 use App\Providers\Real\ApiFootballOddsProvider;
 use App\Providers\Real\ApiFootballProvider;
 use App\Providers\Real\TheOddsApiProvider;
+use App\Services\ApiRequestCounter;
+use Illuminate\Http\Client\Events\ConnectionFailed;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 
@@ -40,5 +44,11 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Bootstrap any application services.
      */
-    public function boot(): void {}
+    public function boot(): void
+    {
+        // Compteur de requêtes API-Football par jour et par type (toutes les requêtes du fournisseur, quel que soit
+        // l’appelant) : une réponse reçue compte, un échec de connexion est compté à part.
+        Event::listen(ResponseReceived::class, fn (ResponseReceived $event) => $this->app->make(ApiRequestCounter::class)->record($event->request->url()));
+        Event::listen(ConnectionFailed::class, fn (ConnectionFailed $event) => $this->app->make(ApiRequestCounter::class)->record($event->request->url(), failed: true));
+    }
 }

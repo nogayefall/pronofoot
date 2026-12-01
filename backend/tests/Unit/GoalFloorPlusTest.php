@@ -108,6 +108,28 @@ class GoalFloorPlusTest extends TestCase
         $this->assertSame([null, GoalFloorPlus::NOTHING, ['T_P', 'T_U']], [$none['n'], $none['action'], $none['missing']], 'Cote verrouillée (1.001) : pas de lecture.');
     }
 
+    public function test_from_three_goals_t_u_is_logged_but_n_is_t_p_alone(): void
+    {
+        $module = new GoalFloorPlus;
+
+        // 2-1 : T_P 5, T_U 3 + 1 (Under 4.5 à 1.30) = 4 ; T_U ignoré → N = 5.
+        $three = $module->scan(2, 1, null, ['2-1' => 3.0, '3-1' => 5.0, '2-2' => 6.0, '3-2' => 8.0], ['4.5' => 1.30], ['4.5' => 2.40], []);
+        $this->assertSame([5, 4, true, 5, 'Over 4.5'], [$three['tp'], $three['tu'], $three['tuIgnored'], $three['n'], $three['proposal']['bet']]);
+        $this->assertSame([false, false, []], [$three['lowConfidence'], $three['singleReading'], $three['missing']]);
+
+        // Benfica – Famalicão, 82e, 4-0 (30/11) : Under 4.5 à 1.615 voulait dire « plus aucun but », l’échelle B en tirait +2.
+        $benfica = $module->consensus(4, 0, ['4-0' => 1.615, '5-0' => 3.25], ['4.5' => 1.615]);
+        $this->assertSame([5, 6, true, 5, false], [$benfica['tp'], $benfica['tu'], $benfica['tuIgnored'], $benfica['n'], $benfica['lowConfidence']]);
+
+        // T_P absent à 3 buts : N absent, rien.
+        $none = $module->scan(1, 2, null, ['1-2' => 9.5], ['4.5' => 1.30], [], []);
+        $this->assertSame([null, GoalFloorPlus::NOTHING, ['T_P']], [$none['n'], $none['action'], $none['missing']]);
+
+        // Sous le seuil, et avec un seuil plus haut, T_U décide toujours.
+        $this->assertFalse($module->consensus(2, 0, [], ['4.5' => 1.30])['tuIgnored']);
+        $this->assertSame(4, (new GoalFloorPlus(underIgnoredFromGoals: 4))->consensus(2, 1, ['2-1' => 3.0, '3-2' => 8.0], ['4.5' => 1.30])['n']);
+    }
+
     public function test_the_prudent_bet_uses_n_minus_one_and_a_half_and_never_an_acquired_line(): void
     {
         $prudent = new GoalFloorPlus(betType: 'prudent');

@@ -262,6 +262,11 @@ Détails et tableaux : [`CONFORMITE_PHASE1.md`](./CONFORMITE_PHASE1.md). Guide d
 - Alerte Telegram « PLANCHER+ », ligne de Journal « Plancher+ » avec les colonnes de test, résultat automatique et tableau de comparaison Plancher / Plancher+ (taux, cote moyenne, gain net) dans Statistiques.
 - Coût : 2 requêtes par scan (bet 25 et 36), partagées entre les matchs et avec le Plancher ; jusqu’à 40 par match seul. Détail dans [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md).
 
+### Ajustements du Plancher+ et compteur de requêtes API (1er décembre 2026)
+
+- Plancher+ : T_U ignoré à partir de 3 buts marqués (N = T_P seul, réglage provisoire) ; suivi toutes les 5 minutes désactivé par défaut et en production (départ et pause seulement).
+- Compteur de requêtes API-Football par jour UTC et par type, échecs de connexion à part, affiché dans Statistiques.
+
 ## Guide de démarrage et de test local
 
 ### 1. Démarrer les deux serveurs et ouvrir la connexion

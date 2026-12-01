@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -394,4 +394,16 @@ test('Plancher+ alerts, journal lines and the comparison columns', () => {
   assert.deepEqual(columns.map((column) => column.label), ['Plancher central', 'Plancher+ central'])
   assert.equal(sourceRate(columns[1]), '100,0 % (3 / 3)')
   assert.deepEqual(goalFloorComparisonColumns({}), [])
+})
+
+test('Plancher+ journal line when T_U is ignored from three goals', () => {
+  const summary = plancherPlusSummary({ scan: 'pause', tp: 5, tpCount: 1, tu: 4, underLine: '4.5', underOdds: 1.3, scale: 'B', n: 5, reference: null, tuIgnored: true, underIgnoredFromGoals: 3, action: 'proposer' })
+  assert.equal(summary.tu, 'T_U 4 (Under 4.5 à 1.30, échelle B) · ignoré (3 buts ou plus)')
+  assert.equal(summary.n, 'N = 5, T_P seul')
+})
+
+test('apiRequestRows lists each day with its total and its types by count', () => {
+  const rows = apiRequestRows({ apiRequests: [{ day: '2026-12-01', total: 4, failures: 1, byType: { 'odds/live bet=36': 1, 'odds/live bet=23': 2, 'fixtures (live)': 1 } }] })
+  assert.deepEqual(rows, [{ key: '2026-12-01', day: '01/12/2026', total: 4, failures: 1, detail: 'odds/live bet=23 : 2 · odds/live bet=36 : 1 · fixtures (live) : 1' }])
+  assert.deepEqual(apiRequestRows({}), [])
 })

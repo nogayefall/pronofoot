@@ -64,9 +64,44 @@ class GoalFloorPlusScanTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_follow_up_scans_are_off_by_default_departure_and_pause_remain(): void
+    {
+        $this->plancherOff();
+        $match = $this->match();
+
+        $this->scan();
+        $this->advance(['1H', 'First Half', 10, 0, 0]);
+        $this->advance(['1H', 'First Half', 30, 0, 0]);
+        $this->assertSame(['depart'], $this->logs()->get()->map(fn ($log) => $log->plancher['scan'])->all(), 'Suivi désactivé (1er décembre 2026) : aucun scan entre le départ et la pause.');
+        $this->assertSame(1, $this->requests('bet=25'));
+
+        $this->advance(['HT', 'Halftime', 45, 0, 0]);
+        $this->advance(['2H', 'Second Half', 60, 0, 0]);
+        $this->assertSame(['depart', 'pause'], $this->logs()->get()->map(fn ($log) => $log->plancher['scan'])->all());
+        $this->assertSame(2, $this->requests('bet=25'), 'Départ et pause : 2 passages, 4 requêtes Over/Under.');
+        $this->assertSame(2, $match->fresh()->plancher_plus['reference']);
+    }
+
+    public function test_from_three_goals_the_pause_scan_ignores_t_u_and_says_so(): void
+    {
+        $this->plancherOff();
+        $this->match();
+        $this->exactScores = ['2-1' => '3.00', '3-1' => '5.00', '2-2' => '6.00', '3-2' => '8.00', '4-1' => '13.00'];
+        $this->lines = [25 => [['Over', '4.5', '2.40'], ['Under', '4.5', '1.30']], 36 => []];
+        $this->live = ['HT', 'Halftime', 45, 2, 1];
+
+        $this->scan();
+
+        $log = $this->logs()->sole();
+        $this->assertSame([5, 4, true, 5, 'Over 4.5'], [$log->plancher['tp'], $log->plancher['tu'], $log->plancher['tuIgnored'], $log->plancher['n'], $log->suggested_action]);
+        $this->assertStringContainsString('T_U ignoré (3 buts ou plus) ; N 5 (T_P seul)', $log->reason);
+        $this->assertStringContainsString("T_U ignoré (3 buts ou plus) : N = T_P seul.\nPari central : Over 4.5 @2.40", $log->alert->message);
+    }
+
     public function test_departure_scan_then_follow_up_every_five_minutes_without_posting_a_line_twice(): void
     {
         $this->plancherOff();
+        Setting::query()->where('key', 'plancher_plus.scan_suivi_enabled')->update(['value' => '1']);
         $match = $this->match();
 
         // 5e, 0-0 : T_P 3, T_U 2 (Under 2.5 à 2.16), N 2 → Over 1.5 @1.236 (valeur faible). Under de bet 25 avant bet 36.

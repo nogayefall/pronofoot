@@ -562,8 +562,9 @@ export function plancherPlusSummary(plancher) {
     title: `Mode Plancher+ · scan ${PLANCHER_PLUS_SCAN_LABELS[plancher.scan] ?? plancher.scan}`,
     moment: [plancher.minute === null || plancher.minute === undefined ? null : `${plancher.minute}'`, plancher.score].filter(Boolean).join(' · '),
     tp: plancher.tp === null || plancher.tp === undefined ? `T_P absent (aucun score ≤ ${limit})` : `T_P ${plancher.tp} (${plancher.tpCount} score${plancher.tpCount > 1 ? 's' : ''} ≤ ${limit} à ce total)`,
-    tu: plancher.tu === null || plancher.tu === undefined ? `T_U absent (pas de cote Under ${plancher.underLine})` : `T_U ${plancher.tu} (Under ${plancher.underLine} à ${formatOdds(plancher.underOdds)}, échelle ${plancher.scale})`,
-    n: plancher.n === null || plancher.n === undefined ? 'N absent' : `N = ${plancher.n}${plancher.reference === null || plancher.reference === undefined ? '' : ` (référence ${plancher.reference})`}`,
+    tu: (plancher.tu === null || plancher.tu === undefined ? `T_U absent (pas de cote Under ${plancher.underLine})` : `T_U ${plancher.tu} (Under ${plancher.underLine} à ${formatOdds(plancher.underOdds)}, échelle ${plancher.scale})`)
+      + (plancher.tuIgnored ? ` · ignoré (${plancher.underIgnoredFromGoals} buts ou plus)` : ''),
+    n: plancher.n === null || plancher.n === undefined ? 'N absent' : `N = ${plancher.n}${plancher.tuIgnored ? ', T_P seul' : ''}${plancher.reference === null || plancher.reference === undefined ? '' : ` (référence ${plancher.reference})`}`,
     flags: [plancher.singleReading ? 'Lecture unique' : null, plancher.lowConfidence ? 'Confiance faible' : null].filter(Boolean),
     action: plancher.action ?? null,
     bet: proposal ? { label: proposal.type === 'prudent' ? 'Pari prudent' : 'Pari central', text: `${proposal.bet} @${formatOdds(proposal.odds)}`, lowValue: proposal.lowValue === true } : null,
@@ -585,6 +586,19 @@ export function goalFloorComparisonColumns(statistics) {
   return ['plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent']
     .filter((type) => comparison[type] && (comparison[type].options > 0 || type === 'plancher_central' || type === 'plancher_plus_central'))
     .map((type) => ({ type, label: OPTION_TYPE_LABELS[type], ...comparison[type] }))
+}
+
+/**
+ * Requêtes API-Football par jour (UTC) : total, échecs de connexion et détail par type, du plus fréquent au plus rare.
+ */
+export function apiRequestRows(statistics) {
+  return (statistics?.apiRequests ?? []).map((day) => ({
+    key: day.day,
+    day: day.day.split('-').reverse().join('/'),
+    total: day.total,
+    failures: day.failures,
+    detail: Object.entries(day.byType ?? {}).sort(([, left], [, right]) => right - left).map(([type, count]) => `${type} : ${count}`).join(' · '),
+  }))
 }
 
 export const OPTION_DECISIONS = [['unset', 'Non renseignée'], ['played', 'Jouée'], ['ignored', 'Ignorée']]
