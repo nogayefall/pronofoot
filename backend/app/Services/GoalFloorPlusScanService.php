@@ -106,7 +106,11 @@ final class GoalFloorPlusScanService
             $context = [
                 'regime' => $state['regime'] ?? null,
                 'regimeOver25' => $state['regimeOver25'] ?? null,
-                'regimeNote' => isset($state['depart']) ? null : 'pas de scan de départ : ni régime ni plafond',
+                'regimeNote' => match (true) {
+                    ! isset($state['depart']) => 'pas de scan de départ : ni régime ni plafond',
+                    ! empty($state['departFailed']) => 'départ tenté sans résultat : ni régime ni plafond',
+                    default => null,
+                },
                 'ceiling' => is_int($state['ceiling'] ?? null) ? $state['ceiling'] : null,
                 'ceilingSource' => $state['ceilingSource'] ?? null,
                 'ceilingDetail' => null,
@@ -192,6 +196,50 @@ final class GoalFloorPlusScanService
             }
 
             return ['log' => $log, 'alert' => true];
+        });
+    }
+
+    /**
+     * Scan tenté sans résultat (essais épuisés) : ligne au Journal avec le motif, scan marqué fait (départ sans régime ni
+     * plafond, pause), ou suivi suivant reporté de l’intervalle. Aucun pari.
+     */
+    public function markFailed(
+        TrackedMatch $trackedMatch,
+        ?MatchSnapshot $snapshot,
+        ?FootballMatch $footballMatch,
+        string $kind,
+        string $reason,
+        int $attempts,
+        ?RuleProfile $profile,
+        CarbonImmutable $now,
+    ): OpportunityLog {
+        $label = GoalFloorPlus::SCAN_LABELS[$kind] ?? $kind;
+        $score = $footballMatch?->homeScore === null || $footballMatch->awayScore === null ? null : "{$footballMatch->homeScore}-{$footballMatch->awayScore}";
+
+        return DB::transaction(function () use ($trackedMatch, $snapshot, $footballMatch, $kind, $reason, $attempts, $profile, $now, $label, $score): OpportunityLog {
+            TrackedMatch::query()->whereKey($trackedMatch->id)->lockForUpdate()->firstOrFail();
+            $log = OpportunityLog::query()->create([
+                'tracked_match_id' => $trackedMatch->id,
+                'match_snapshot_id' => $snapshot?->id,
+                'rule_profile_id' => $profile?->id,
+                'event_type' => self::EVENT_TYPE,
+                'rule_id' => self::RULE_ID,
+                'decision' => 'no_alert',
+                'plancher' => ['mode' => 'Plancher+', 'scan' => $kind, 'minute' => $footballMatch?->minute, 'score' => $score, 'failed' => true, 'attempts' => $attempts, 'failureReason' => $reason],
+                'reason' => "Plancher+, scan {$label} : tenté {$attempts} fois sans résultat (dernier motif : {$reason}) ; aucun pari.",
+                'evaluated_at' => $now,
+                'first_evaluated_at' => $now,
+                'repeat_count' => 1,
+            ]);
+            $state = is_array($trackedMatch->plancher_plus) ? $trackedMatch->plancher_plus : [];
+            $state[$kind] = $kind === 'suivi' ? (int) ($state['suivi'] ?? 0) + 1 : $now->toIso8601String();
+            $state['lastMinute'] = $footballMatch?->minute ?? ($kind === 'pause' ? 45 : ($state['lastMinute'] ?? null));
+            if ($kind === 'depart') {
+                $state['departFailed'] = true;
+            }
+            $trackedMatch->forceFill(['plancher_plus' => $state])->save();
+
+            return $log;
         });
     }
 

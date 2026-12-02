@@ -14,7 +14,7 @@ final class ApiFootballOddsProvider implements OddsProvider
 {
     public function __construct(private readonly ApiFootballMapper $mapper) {}
 
-    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false): OddsFeed
+    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false, ?array $goalLinesFor = null): OddsFeed
     {
         $baseUrl = rtrim(trim((string) config('services.football_api.base_url')), '/');
         $apiKey = trim((string) config('services.football_api.api_key'));
@@ -69,6 +69,11 @@ final class ApiFootballOddsProvider implements OddsProvider
         }
 
         $feed = $this->mapper->mapOdds($response->body(), 1, $remaining, $this->limit($response));
+        // Pas de requête Over/Under ni Totaux d’équipe si aucun match visé n’a de cotes de score exact à ce relevé.
+        if ($goalLinesFor !== null && ! collect($feed->matches)->contains(fn (OddsMatch $match): bool => in_array($match->providerMatchId, $goalLinesFor, true) && $match->exactScoreOdds !== [])) {
+            $includeGoalLines = false;
+            $includeTeamTotals = false;
+        }
         if ((! $includeUnder25 && ! $includeGoalLines && ! $includeTeamTotals) || $feed->reachable !== true) {
             return $feed;
         }

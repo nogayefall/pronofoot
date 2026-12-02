@@ -51,6 +51,9 @@ class ScanService
     /** Le flux de cotes gardé a demandé les Totaux d’équipe (scan de départ Plancher+, paris live 58 et 39). */
     private bool $cachedOddsHasTeamTotals = false;
 
+    /** @var list<string> Matchs (identifiants fournisseur) pour lesquels le flux gardé a demandé les lignes Over/Under. */
+    private array $cachedGoalLinesFor = [];
+
     public function __construct(
         private readonly FootballProvider $footballProvider,
         private readonly OddsProvider $oddsProvider,
@@ -203,12 +206,25 @@ class ScanService
         // match ne sont demandées que dans ce cas, une fois pour tous les matchs du passage.
         $floorScans = $this->dueGoalFloorScans($trackedMatches, $footballMatches, $settingValues, $configuration?->isActive('F121-E2') === true);
         $floorPlusScans = $this->dueGoalFloorPlusScans($trackedMatches, $footballMatches, $settingValues);
-        $goalLinesNeeded = $floorScans !== [] || $floorPlusScans !== [];
+        // Un scan qui n’a pas pu se faire n’est retenté qu’après le délai (2 minutes, 3 essais au plus) : seules les lignes
+        // des scans prêts à être tentés sont demandées, et seulement si leur match a des cotes de score exact.
+        $attempts = new GoalLineScanAttempts(
+            max(1, is_int($settingValues['scan.goal_lines_retry_seconds'] ?? null) ? $settingValues['scan.goal_lines_retry_seconds'] : 120),
+            max(1, is_int($settingValues['scan.goal_lines_max_attempts'] ?? null) ? $settingValues['scan.goal_lines_max_attempts'] : 3),
+        );
+        $matchesById = $trackedMatches->keyBy('id');
+        $floorScans = array_filter($floorScans, fn (string $scan, int $id): bool => $attempts->ready($matchesById[$id], 'plancher.'.$scan, $now), ARRAY_FILTER_USE_BOTH);
+        $floorPlusScans = array_filter($floorPlusScans, fn (string $scan, int $id): bool => $attempts->ready($matchesById[$id], 'plancher_plus.'.$scan, $now), ARRAY_FILTER_USE_BOTH);
+        $goalLinesFor = array_values(array_unique(array_map(
+            fn (int $id): string => (string) $matchesById[$id]->provider_match_id,
+            [...array_keys($floorScans), ...array_keys($floorPlusScans)],
+        )));
+        $goalLinesNeeded = $goalLinesFor !== [];
         // Totaux d’équipe (annexe v5, plafond) : 2 requêtes, seulement au passage où un départ Plancher+ est dû.
         $teamTotalsNeeded = in_array('depart', $floorPlusScans, true) && ($settingValues['plancher_plus.team_totals_enabled'] ?? true) !== false;
         $oddsDue = $forceRefresh
             || $goalCount > 0
-            || ($goalLinesNeeded && ! $this->cachedOddsHasGoalLines)
+            || ($goalLinesNeeded && array_diff($goalLinesFor, $this->cachedGoalLinesFor) !== [])
             || ($teamTotalsNeeded && ! $this->cachedOddsHasTeamTotals)
             || $this->cachedOddsFeed === null
             || $this->lastOddsFetchAt === null
@@ -221,6 +237,7 @@ class ScanService
             $this->lastOddsFetchAt = null;
             $this->cachedOddsHasGoalLines = false;
             $this->cachedOddsHasTeamTotals = false;
+            $this->cachedGoalLinesFor = [];
 
             try {
                 $halftimeTracked = $trackedMatches->contains(function (TrackedMatch $trackedMatch) use ($footballMatches): bool {
@@ -228,7 +245,7 @@ class ScanService
 
                     return $match instanceof FootballMatch && strcasecmp($match->status, 'Halftime') === 0;
                 });
-                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $goalLinesNeeded, includeTeamTotals: $teamTotalsNeeded);
+                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $goalLinesNeeded, includeTeamTotals: $teamTotalsNeeded, goalLinesFor: $goalLinesFor);
                 $this->rememberProviderStatus('odds', [
                     'driver' => $oddsFeed->driver,
                     'requestsUsed' => $oddsFeed->requestsUsed,
@@ -240,8 +257,13 @@ class ScanService
                 if ($oddsFeed->reachable === true && $oddsFeed->exactScoreMarketAvailable) {
                     $this->cachedOddsFeed = $oddsFeed;
                     $this->lastOddsFetchAt = $now;
-                    $this->cachedOddsHasGoalLines = $goalLinesNeeded && $oddsFeed->overUnderMarketAvailable === true;
-                    $this->cachedOddsHasTeamTotals = $teamTotalsNeeded;
+                    // Lignes vraiment demandées : un match visé avait des cotes de score exact à ce relevé.
+                    $linesRequested = $goalLinesNeeded && collect($oddsFeed->matches)->contains(
+                        fn (OddsMatch $match): bool => in_array($match->providerMatchId, $goalLinesFor, true) && $match->exactScoreOdds !== [],
+                    );
+                    $this->cachedOddsHasGoalLines = $linesRequested && $oddsFeed->overUnderMarketAvailable === true;
+                    $this->cachedOddsHasTeamTotals = $linesRequested && $teamTotalsNeeded;
+                    $this->cachedGoalLinesFor = $linesRequested ? $goalLinesFor : [];
                 } else {
                     $oddsUnavailableReason = $oddsFeed->statusMessage;
                     $oddsFailureEventType = ! $oddsFeed->exactScoreMarketAvailable
@@ -290,6 +312,12 @@ class ScanService
         $floorCandidates = [];
         /** @var list<array{0: TrackedMatch, 1: MatchSnapshot, 2: FootballMatch, 3: OddsMatch|null, 4: string}> $floorPlusCandidates */
         $floorPlusCandidates = [];
+        /** @var array<string, string> $goalLineBlocked Motif d’un scan prêt qui ne peut pas se faire, par « module.id ». */
+        $goalLineBlocked = [];
+        /** @var array<string, true> $goalLineDone Scans faits à ce passage, par « module.id ». */
+        $goalLineDone = [];
+        /** @var array<int, MatchSnapshot> $passSnapshots */
+        $passSnapshots = [];
         $snapshotsStored = 0;
         $errors = 0;
 
@@ -339,21 +367,30 @@ class ScanService
                     continue;
                 }
 
+                $passSnapshots[$trackedMatch->id] = $snapshot;
+
                 // Scan Plancher : traité après les règles du passage, pour dédupliquer avec l’option neutre d’une alerte
-                // créée à ce même relevé. Sans cotes de score exact ni lignes Over/Under, il attend le relevé suivant.
+                // créée à ce même relevé. S’il ne peut pas se faire, l’essai est compté (réessai espacé).
                 $floorScan = $floorScans[$trackedMatch->id] ?? null;
-                if ($floorScan !== null && $oddsMatch !== null && $oddsMatch->exactScoreOdds !== [] && $this->cachedOddsHasGoalLines
-                    && ($floorScan === 'pause' || ($oddsMatch->stopped !== true && $footballMatch->stopped !== true))) {
-                    $floorCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorScan];
+                if ($floorScan !== null) {
+                    $blocked = $this->goalLineBlock($trackedMatch, $oddsMatch, $footballMatch, $floorScan === 'pause', false);
+                    if ($blocked === null) {
+                        $floorCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorScan];
+                    } else {
+                        $goalLineBlocked['plancher.'.$trackedMatch->id] = $blocked;
+                    }
                 }
 
-                // Scan Plancher+ : lignes Over/Under lues à ce passage. Un match absent du flux de cotes est quand même
-                // scanné (N absent, inscrit au Journal) pour ne pas redemander les lignes à chaque passage.
+                // Scan Plancher+ : mêmes conditions (cotes de score exact, lignes Over/Under lues pour ce match, cotes non
+                // suspendues hors pause) ; au départ, Totaux d’équipe demandés.
                 $floorPlusScan = $floorPlusScans[$trackedMatch->id] ?? null;
-                if ($floorPlusScan !== null && $this->cachedOddsHasGoalLines
-                    && ($floorPlusScan !== 'depart' || ! $teamTotalsNeeded || $this->cachedOddsHasTeamTotals)
-                    && ($floorPlusScan === 'pause' || ($oddsMatch?->stopped !== true && $footballMatch->stopped !== true))) {
-                    $floorPlusCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan];
+                if ($floorPlusScan !== null) {
+                    $blocked = $this->goalLineBlock($trackedMatch, $oddsMatch, $footballMatch, $floorPlusScan === 'pause', $floorPlusScan === 'depart' && $teamTotalsNeeded);
+                    if ($blocked === null) {
+                        $floorPlusCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan];
+                    } else {
+                        $goalLineBlocked['plancher_plus.'.$trackedMatch->id] = $blocked;
+                    }
                 }
 
                 if (! $isDue) {
@@ -467,6 +504,7 @@ class ScanService
             try {
                 $floorResult = $this->goalFloor->scan($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorScan, $settingValues, $profile, $configuration, $now);
                 $alertsCreated += $floorResult['alert'] ? 1 : 0;
+                $goalLineDone['plancher.'.$trackedMatch->id] = true;
             } catch (Throwable $exception) {
                 $errors++;
                 $this->recordProcessingError($trackedMatch, $exception, $now);
@@ -477,9 +515,40 @@ class ScanService
             try {
                 $floorPlusResult = $this->goalFloorPlus->scan($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan, $settingValues, $profile, $now);
                 $alertsCreated += $floorPlusResult['alert'] ? 1 : 0;
+                $goalLineDone['plancher_plus.'.$trackedMatch->id] = true;
             } catch (Throwable $exception) {
                 $errors++;
                 $this->recordProcessingError($trackedMatch, $exception, $now);
+            }
+        }
+
+        // Scans prêts mais pas faits : essai compté ; au dernier essai, « tenté sans résultat » au Journal.
+        foreach (['plancher' => $floorScans, 'plancher_plus' => $floorPlusScans] as $module => $scans) {
+            foreach ($scans as $id => $scan) {
+                $trackedMatch = $matchesById[$id];
+                try {
+                    if (isset($goalLineDone["{$module}.{$id}"])) {
+                        $attempts->clear($trackedMatch, "{$module}.{$scan}");
+
+                        continue;
+                    }
+
+                    $reason = $goalLineBlocked["{$module}.{$id}"] ?? 'relevé du match inexploitable à ce passage';
+                    $count = $attempts->record($trackedMatch, "{$module}.{$scan}", $reason, $now);
+                    if (! $attempts->exhausted($count)) {
+                        continue;
+                    }
+
+                    $footballMatch = $footballMatches[$trackedMatch->provider_match_id] ?? null;
+                    $footballMatch = $footballMatch instanceof FootballMatch ? $footballMatch : null;
+                    $module === 'plancher'
+                        ? $this->goalFloor->markFailed($trackedMatch, $passSnapshots[$id] ?? null, $footballMatch, $scan, $reason, $count, $profile, $now)
+                        : $this->goalFloorPlus->markFailed($trackedMatch, $passSnapshots[$id] ?? null, $footballMatch, $scan, $reason, $count, $profile, $now);
+                    $attempts->clear($trackedMatch, "{$module}.{$scan}");
+                } catch (Throwable $exception) {
+                    $errors++;
+                    $this->recordProcessingError($trackedMatch, $exception, $now);
+                }
             }
         }
 
@@ -600,6 +669,20 @@ class ScanService
         }
 
         return $scans;
+    }
+
+    /**
+     * Motif pour lequel un scan Plancher ou Plancher+ prêt ne peut pas se faire à ce passage, ou null s’il peut se faire.
+     */
+    private function goalLineBlock(TrackedMatch $trackedMatch, ?OddsMatch $oddsMatch, FootballMatch $footballMatch, bool $pause, bool $needsTeamTotals): ?string
+    {
+        return match (true) {
+            $oddsMatch === null || $oddsMatch->exactScoreOdds === [] => 'pas de cotes de score exact',
+            ! $this->cachedOddsHasGoalLines || ! in_array((string) $trackedMatch->provider_match_id, $this->cachedGoalLinesFor, true) => 'lignes Over/Under indisponibles',
+            $needsTeamTotals && ! $this->cachedOddsHasTeamTotals => 'Totaux d’équipe non lus',
+            ! $pause && ($oddsMatch->stopped === true || $footballMatch->stopped === true) => 'cotes suspendues',
+            default => null,
+        };
     }
 
     private function inPostGoalWindow(TrackedMatch $trackedMatch, int $goalWindow, CarbonImmutable $now): bool

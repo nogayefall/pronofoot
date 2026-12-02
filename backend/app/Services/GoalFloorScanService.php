@@ -196,6 +196,46 @@ final class GoalFloorScanService
     }
 
     /**
+     * Scan tenté sans résultat (essais épuisés : pas de cotes de score exact, cotes suspendues, lignes Over/Under
+     * indisponibles) : ligne au Journal avec le motif, et scan marqué fait pour ce match. Aucun pari.
+     */
+    public function markFailed(
+        TrackedMatch $trackedMatch,
+        ?MatchSnapshot $snapshot,
+        ?FootballMatch $footballMatch,
+        string $scan,
+        string $reason,
+        int $attempts,
+        ?RuleProfile $profile,
+        CarbonImmutable $now,
+    ): OpportunityLog {
+        $label = (GoalFloor::SCAN_LABELS[$scan] ?? $scan).($scan === 'pause' ? ' (E2)' : '');
+        $score = $footballMatch?->homeScore === null || $footballMatch->awayScore === null ? null : "{$footballMatch->homeScore}-{$footballMatch->awayScore}";
+
+        return DB::transaction(function () use ($trackedMatch, $snapshot, $footballMatch, $scan, $reason, $attempts, $profile, $now, $label, $score): OpportunityLog {
+            TrackedMatch::query()->whereKey($trackedMatch->id)->lockForUpdate()->firstOrFail();
+            $log = OpportunityLog::query()->create([
+                'tracked_match_id' => $trackedMatch->id,
+                'match_snapshot_id' => $snapshot?->id,
+                'rule_profile_id' => $profile?->id,
+                'event_type' => self::EVENT_TYPE,
+                'rule_id' => self::RULE_ID,
+                'decision' => 'no_alert',
+                'plancher' => ['mode' => 'Plancher', 'scan' => $scan, 'minute' => $footballMatch?->minute, 'score' => $score, 'failed' => true, 'attempts' => $attempts, 'failureReason' => $reason],
+                'reason' => "Plancher, scan {$label} : tenté {$attempts} fois sans résultat (dernier motif : {$reason}) ; aucun pari.",
+                'evaluated_at' => $now,
+                'first_evaluated_at' => $now,
+                'repeat_count' => 1,
+            ]);
+            $scans = is_array($trackedMatch->plancher_scans) ? $trackedMatch->plancher_scans : [];
+            $scans[$scan] = $now->toIso8601String();
+            $trackedMatch->forceFill(['plancher_scans' => $scans])->save();
+
+            return $log;
+        });
+    }
+
+    /**
      * Lignes Over vraiment posées sur ce match : paris Plancher précédents et options neutres (et Over 4.5) des alertes.
      * Une option marquée « Jouée » compte toujours. Sinon, elle ne compte pas si elle est marquée « Ignorée », si l’envoi
      * de son alerte a échoué, ou si l’alerte (hors Plancher) partait d’un score annulé depuis (score redescendu).

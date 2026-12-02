@@ -272,6 +272,10 @@ Détails et tableaux : [`CONFORMITE_PHASE1.md`](./CONFORMITE_PHASE1.md). Guide d
 - Annexe « Quoi coder v5 », sections 2 à 5 et 8 : régime d’après l’Over 2.5 à 0-0, plafond fixé au départ et mémorisé (lignes Under validées à 80 %, Totaux d’équipe), T_P soutenu par 2 scores et « but possible » noté, T_U à 0-0 au premier chiffre de l’Under 2.5, N = min(T_P, T_U, plafond), cinq cas de la pause.
 - Totaux d’équipe lus en direct sur les paris 58 et 39 (2 requêtes au scan de départ seulement). Échelle A et « T_U ignoré à partir de 3 buts » retirés. Section 11 non appliquée (seuils 30 / 20 conservés).
 
+### Requêtes Over/Under répétées corrigées (3 décembre 2026)
+
+- Un scan Plancher ou Plancher+ qui ne peut pas se faire est retenté toutes les 2 minutes, 3 fois au plus, puis « tenté sans résultat » au Journal ; aucune ligne Over/Under demandée sans cotes de score exact. Tests : pause sans cotes 13 → 0 requête `bet=25` ; départ avec cotes suspendues 11 → 3.
+
 ## Guide de démarrage et de test local
 
 ### 1. Démarrer les deux serveurs et ouvrir la connexion

@@ -12,8 +12,11 @@ interface OddsProvider
      *                                  demandées seulement quand un scan Plancher est dû.
      * @param  bool  $includeTeamTotals  Ajoute la cote Under 2.5 de chaque équipe (Totaux d’équipe, Plancher+), demandée
      *                                   seulement quand un scan de départ Plancher+ est dû.
+     * @param  list<string>|null  $goalLinesFor  Matchs (identifiants fournisseur) pour lesquels les lignes sont demandées :
+     *                                           sans cotes de score exact pour aucun d’eux dans le relevé, ni lignes Over/Under
+     *                                           ni Totaux d’équipe ne sont demandés. Null : pas de filtre.
      */
-    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false): OddsFeed;
+    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false, ?array $goalLinesFor = null): OddsFeed;
 
     /**
      * Cotes Over du total de buts par match et par ligne (« 2.5 » => 1.95), marché Over/Under (pari 36).

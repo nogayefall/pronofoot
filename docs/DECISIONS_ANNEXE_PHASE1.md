@@ -237,6 +237,19 @@ Document : [`PRONOFOOT_Quoi_coder_v5_Plancher_plus_Regimes_Plafond.pdf`](./PRONO
 
 **Tests.** Les 13 exemples réels de la section 6, le plafond des 10 matchs de la section 7, les pas à pas (Venezia–Bologna, Brest–Paris FC, Man City–Napoli, Huesca–Gérone, Marseille–Le Mans), les trois cas construits et les cinq cas de la pause sont testés ; le scan réel vérifie le régime et le plafond mémorisés au départ et relus à la pause, et la lecture des Totaux d’équipe sur les vraies réponses des paris 58 et 39.
 
+### Scans qui ne peuvent pas se faire : réessai espacé (3 décembre 2026)
+
+Constat du 2 décembre : 122 requêtes `odds/live?bet=25` pour 23 passages qui ont vraiment scanné. Cause : un scan Plancher ou Plancher+ dû restait dû tant qu’il n’avait pas pu se faire (pas de cotes de score exact, par exemple 8 relevés de la mi-temps de Hull – Forest ; cotes suspendues hors pause ; lignes indisponibles), et chaque relecture des cotes (30 s, 15 s après un but) redemandait les lignes Over/Under (bet 25 et 36), et les Totaux d’équipe au départ du Plancher+.
+
+Règle appliquée (Plancher : départ, pause, soixante ; Plancher+ : départ, pause, suivi) :
+
+- un scan qui n’a pas pu se faire n’est retenté qu’après **2 minutes** (`scan.goal_lines_retry_seconds`), **3 essais au plus** (`scan.goal_lines_max_attempts`) ; au dernier, il est marqué fait et une ligne du Journal dit « tenté 3 fois sans résultat (dernier motif : …) ; aucun pari » ; un départ Plancher+ abandonné n’a ni régime ni plafond ;
+- les lignes Over/Under et les Totaux d’équipe ne sont demandés que pour un scan prêt à être tenté, et **seulement si son match a des cotes de score exact** dans le relevé du passage (sinon, aucune requête et l’essai est compté) ; le Plancher+ ne scanne plus un match sans cotes de score exact ;
+- motifs : pas de cotes de score exact, lignes Over/Under indisponibles, Totaux d’équipe non lus, cotes suspendues, relevé du match inexploitable ;
+- la logique des paris ne change pas.
+
+Mesure sur les mêmes scénarios (tests) : pause sans cotes de score exact pendant 6 minutes, `bet=25` 13 → 0 ; départ avec cotes suspendues pendant 5 minutes, `bet=25`, `bet=36` et `bet=58` 11 → 3 chacun. Le `bet=36` lu à chaque passage de la mi-temps pour F121-E2 ne change pas.
+
 ### Version v3 (29 novembre 2026), remplacée en partie par la v5
 
 Module **séparé** du Plancher, qui reste inchangé : deux étiquettes, deux lignes de Journal, deux types d’option. Classe pure `GoalFloorPlus`, appelée par le scan réel (`GoalFloorPlusScanService`). Choix du client du 29 novembre 2026 : **lecture unique** (comme le document) et **scan de suivi toutes les 5 minutes** (au lieu du seul scan vers 5').

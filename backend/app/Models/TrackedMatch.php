@@ -30,6 +30,7 @@ class TrackedMatch extends Model
         'plancher_scans',
         'f162_lock',
         'plancher_plus',
+        'scan_attempts',
     ];
 
     protected function casts(): array
@@ -47,6 +48,7 @@ class TrackedMatch extends Model
             'plancher_scans' => 'array',
             'f162_lock' => 'array',
             'plancher_plus' => 'array',
+            'scan_attempts' => 'array',
             'statistics_available' => 'boolean',
         ];
     }

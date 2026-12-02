@@ -74,6 +74,8 @@ final class SettingsController extends Controller
         'plancher.notify_soixante' => '1',
         'plancher.score_odds_limit' => '8.00',
         'plancher.low_value_odds' => '1.25',
+        'scan.goal_lines_retry_seconds' => '120',
+        'scan.goal_lines_max_attempts' => '3',
         'plancher_plus.enabled' => '1',
         'plancher_plus.depart_minute_from' => '3',
         'plancher_plus.depart_minute_to' => '11',

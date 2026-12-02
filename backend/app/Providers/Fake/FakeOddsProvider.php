@@ -24,7 +24,7 @@ final class FakeOddsProvider implements OddsProvider
 
     public function __construct(private readonly FakeFixtureLoader $fixtures) {}
 
-    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false): OddsFeed
+    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false, ?array $goalLinesFor = null): OddsFeed
     {
         $fixture = $this->fixtures->load();
         $matches = [];
@@ -55,6 +55,21 @@ final class FakeOddsProvider implements OddsProvider
                 underLineOdds: $includeGoalLines && is_array($odds['under_line_odds'] ?? null) ? array_map('floatval', $odds['under_line_odds']) : [],
                 teamTotalUnder25: $includeTeamTotals && is_array($odds['team_total_under_2_5'] ?? null) ? array_map('floatval', $odds['team_total_under_2_5']) : [],
             );
+        }
+
+        // Même filtre que le pilote réel : sans cotes de score exact pour un match visé, pas de lignes Over/Under.
+        if ($goalLinesFor !== null && ! collect($matches)->contains(fn (OddsMatch $match): bool => in_array($match->providerMatchId, $goalLinesFor, true) && $match->exactScoreOdds !== [])) {
+            $matches = array_map(fn (OddsMatch $match): OddsMatch => new OddsMatch(
+                providerMatchId: $match->providerMatchId,
+                exactScoreOdds: $match->exactScoreOdds,
+                overUnderOdds: $match->overUnderOdds,
+                minute: $match->minute,
+                homeScore: $match->homeScore,
+                awayScore: $match->awayScore,
+                stopped: $match->stopped,
+                under25Odds: $match->under25Odds,
+                overLineOdds: $match->overLineOdds,
+            ), $matches);
         }
 
         return new OddsFeed(
