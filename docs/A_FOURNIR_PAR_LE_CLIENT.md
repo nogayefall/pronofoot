@@ -13,11 +13,14 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
   - Scan de départ à 3 minutes jamais testé, scan de la 60e « logique à confirmer » (points ouverts 1 et 2 du document).
   - Cotes en direct : la plupart des matchs n’ont qu’une ligne Over/Under ; le pari prudent sera souvent écarté faute de cote. Faut-il une autre source pour les lignes basses ?
 
-- **Plancher+ (29 novembre 2026)** :
-  - Échelles Under A et B provisoires (document v3) : à recalibrer avec le Journal, sur 20 à 30 matchs.
+- **Plancher+ (v5, 2 décembre 2026)** :
+  - Points ouverts du document : « 12bis » du régime fermé, zone 1.60 à 1.70, seuil de 80 % pour l’Under 5.5, table des Totaux d’équipe, échelle B ; tous en réglages provisoires.
+  - Les Totaux d’équipe sont lus en direct au scan de départ (paris 58 et 39) : il manque souvent l’Under 2.5 d’une équipe (12 matchs sur 29 l’avaient pour les deux, le 2 décembre). Faut-il lire aussi les cotes d’avant-match (paris 16 et 17, 1 requête par match) ?
+  - Hypothèse « 0-0 ≤ 8.00 avant le match » : relevée au scan de départ (pas de cotes d’avant-match). À confirmer.
+  - Section 11 (ciblé seulement si confiance ≥ 55 %) : pas appliquée, les seuils 30 % / 20 % restent en place.
   - Pari central (N − 0.5) ou prudent (N − 1.5) : central par défaut, à décider avec les premiers chiffres.
   - Suivi toutes les 5 minutes : désactivé le 1er décembre 2026 (départ et pause seulement, 4 requêtes au plus par match). Le réactiver coûte jusqu’à 40 requêtes par match seul.
-  - Échelle B : elle ignore les buts déjà marqués (à 4-0, l’Under 4.5 veut dire « plus aucun but »). En attendant, T_U est ignoré à partir de 3 buts (réglage provisoire). Faut-il une échelle par nombre de buts, ou lire l’Under de la ligne buts + 1.5 ?
+  - Échelle B : elle ignore les buts déjà marqués (à 4-0, l’Under 4.5 veut dire « plus aucun but »). Depuis la v5, c’est le plafond qui protège ; l’ajustement « T_U ignoré à partir de 3 buts » est retiré.
   - T_P prend le total le plus haut des scores ≤ 8.00 : à la pause du 30 novembre, le pari central demandait souvent 2 buts de plus, à une cote de 1.80 à 1.90 (environ une chance sur deux). Est-ce bien le « plancher » voulu ?
   - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
 

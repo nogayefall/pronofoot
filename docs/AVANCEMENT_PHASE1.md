@@ -267,6 +267,11 @@ Détails et tableaux : [`CONFORMITE_PHASE1.md`](./CONFORMITE_PHASE1.md). Guide d
 - Plancher+ : T_U ignoré à partir de 3 buts marqués (N = T_P seul, réglage provisoire) ; suivi toutes les 5 minutes désactivé par défaut et en production (départ et pause seulement).
 - Compteur de requêtes API-Football par jour UTC et par type, échecs de connexion à part, affiché dans Statistiques.
 
+### Plancher+ v5 : régimes, plafond, Totaux d’équipe (2 décembre 2026)
+
+- Annexe « Quoi coder v5 », sections 2 à 5 et 8 : régime d’après l’Over 2.5 à 0-0, plafond fixé au départ et mémorisé (lignes Under validées à 80 %, Totaux d’équipe), T_P soutenu par 2 scores et « but possible » noté, T_U à 0-0 au premier chiffre de l’Under 2.5, N = min(T_P, T_U, plafond), cinq cas de la pause.
+- Totaux d’équipe lus en direct sur les paris 58 et 39 (2 requêtes au scan de départ seulement). Échelle A et « T_U ignoré à partir de 3 buts » retirés. Section 11 non appliquée (seuils 30 / 20 conservés).
+
 ## Guide de démarrage et de test local
 
 ### 1. Démarrer les deux serveurs et ouvrir la connexion

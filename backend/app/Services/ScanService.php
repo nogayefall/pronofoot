@@ -48,6 +48,9 @@ class ScanService
     /** Le flux de cotes gardé contient les lignes Over/Under du total du match (Plancher et Plancher+). */
     private bool $cachedOddsHasGoalLines = false;
 
+    /** Le flux de cotes gardé a demandé les Totaux d’équipe (scan de départ Plancher+, paris live 58 et 39). */
+    private bool $cachedOddsHasTeamTotals = false;
+
     public function __construct(
         private readonly FootballProvider $footballProvider,
         private readonly OddsProvider $oddsProvider,
@@ -201,9 +204,12 @@ class ScanService
         $floorScans = $this->dueGoalFloorScans($trackedMatches, $footballMatches, $settingValues, $configuration?->isActive('F121-E2') === true);
         $floorPlusScans = $this->dueGoalFloorPlusScans($trackedMatches, $footballMatches, $settingValues);
         $goalLinesNeeded = $floorScans !== [] || $floorPlusScans !== [];
+        // Totaux d’équipe (annexe v5, plafond) : 2 requêtes, seulement au passage où un départ Plancher+ est dû.
+        $teamTotalsNeeded = in_array('depart', $floorPlusScans, true) && ($settingValues['plancher_plus.team_totals_enabled'] ?? true) !== false;
         $oddsDue = $forceRefresh
             || $goalCount > 0
             || ($goalLinesNeeded && ! $this->cachedOddsHasGoalLines)
+            || ($teamTotalsNeeded && ! $this->cachedOddsHasTeamTotals)
             || $this->cachedOddsFeed === null
             || $this->lastOddsFetchAt === null
             || $this->lastOddsFetchAt->addSeconds($effectiveOddsInterval)->lessThanOrEqualTo($now);
@@ -214,6 +220,7 @@ class ScanService
             $this->cachedOddsFeed = null;
             $this->lastOddsFetchAt = null;
             $this->cachedOddsHasGoalLines = false;
+            $this->cachedOddsHasTeamTotals = false;
 
             try {
                 $halftimeTracked = $trackedMatches->contains(function (TrackedMatch $trackedMatch) use ($footballMatches): bool {
@@ -221,7 +228,7 @@ class ScanService
 
                     return $match instanceof FootballMatch && strcasecmp($match->status, 'Halftime') === 0;
                 });
-                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $goalLinesNeeded);
+                $oddsFeed = $this->oddsProvider->getLiveOdds($scanNumber, includeUnder25: $halftimeTracked, includeGoalLines: $goalLinesNeeded, includeTeamTotals: $teamTotalsNeeded);
                 $this->rememberProviderStatus('odds', [
                     'driver' => $oddsFeed->driver,
                     'requestsUsed' => $oddsFeed->requestsUsed,
@@ -234,6 +241,7 @@ class ScanService
                     $this->cachedOddsFeed = $oddsFeed;
                     $this->lastOddsFetchAt = $now;
                     $this->cachedOddsHasGoalLines = $goalLinesNeeded && $oddsFeed->overUnderMarketAvailable === true;
+                    $this->cachedOddsHasTeamTotals = $teamTotalsNeeded;
                 } else {
                     $oddsUnavailableReason = $oddsFeed->statusMessage;
                     $oddsFailureEventType = ! $oddsFeed->exactScoreMarketAvailable
@@ -343,6 +351,7 @@ class ScanService
                 // scanné (N absent, inscrit au Journal) pour ne pas redemander les lignes à chaque passage.
                 $floorPlusScan = $floorPlusScans[$trackedMatch->id] ?? null;
                 if ($floorPlusScan !== null && $this->cachedOddsHasGoalLines
+                    && ($floorPlusScan !== 'depart' || ! $teamTotalsNeeded || $this->cachedOddsHasTeamTotals)
                     && ($floorPlusScan === 'pause' || ($oddsMatch?->stopped !== true && $footballMatch->stopped !== true))) {
                     $floorPlusCandidates[] = [$trackedMatch, $snapshot, $footballMatch, $oddsMatch, $floorPlusScan];
                 }

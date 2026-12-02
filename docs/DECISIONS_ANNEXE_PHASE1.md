@@ -214,6 +214,31 @@ Seul le mode **Plancher** est codé (`plancher()`, `proposer()`, `scan_du_moment
 
 ## Module Plancher+ (annexe client « Quoi coder v3 », sections 1 à 5, 29 novembre 2026)
 
+### Mise à jour « Quoi coder v5 » (2 décembre 2026, sections 2 à 5 et 8)
+
+Document : [`PRONOFOOT_Quoi_coder_v5_Plancher_plus_Regimes_Plafond.pdf`](./PRONOFOOT_Quoi_coder_v5_Plancher_plus_Regimes_Plafond.pdf). Ces règles **remplacent** celles du tableau v3 ci-dessous pour T_P, T_U et N ; l’ancienne échelle A et l’ajustement « T_U ignoré à partir de 3 buts » sont retirés (le plafond le remplace). Tous les seuils sont des réglages **provisoires** dans Paramètres.
+
+| Élément | Règle appliquée | Réglage |
+|---|---|---|
+| Régime | Over 2.5 au scan de départ, **à 0-0 seulement** (jamais à la pause) : festival < 1.40 ; maîtrisé 1.40 à 1.60 inclus ; zone grise de 1.60 à 1.70 ; fermé > 1.70. Il ne pose aucun pari : il fixe le plafond. Consigne du régime écrite au Journal. | `plancher_plus.regime_festival_below`, `regime_controlled_up_to`, `regime_closed_above` |
+| Plafond | Fixé au départ, **mémorisé**, jamais recalculé. Ligne Under validée si 1/cote ≥ 80 %. Maîtrisé : Under 4.5 validé → 4, sinon Under 5.5 validé → 5. Fermé : Under 3.5 validé → 3, sinon Under 4.5 validé → 4. Festival, zone grise : aucun. | `plancher_plus.ceiling_validated_percent` |
+| Totaux d’équipe | Au départ, à 0-0, tous régimes : somme des buts max des deux équipes d’après leur Under 2.5 (table : moins de 1.40 → 1 ; 1.40 à 1.59 → 2 ; 1.60 à 1.99 → 3 ; 2.00 et plus → 4). Le plafond garde le plus bas des deux sources (source nommée au Journal). Cote d’une équipe absente : contrôle ignoré, noté au Journal. | `plancher_plus.team_totals_enabled`, `plancher_plus.team_total_scale` |
+| T_P | Plus grand total soutenu par **au moins 2 scores** atteignables de cote ≤ 8.00. Le plus grand total soutenu par un seul score = « but possible, 50 % » : noté, jamais parié. | `plancher_plus.tp_min_scores` |
+| T_U | À 0-0 : **premier chiffre** de l’Under 2.5 (1.98 → 1 ; 3.545 → 3), minimum 1. Avec au moins un but : buts + échelle B sur l’Under 4.5. | `plancher_plus.under45_scale` |
+| N et pari | N = min(T_P, T_U, plafond) ; « plafonné » au Journal si le plafond coupe. Pari Over (N − 0.5) (prudent en réglage). | `plancher_plus.bet_line` |
+| Scans | Départ (3e à 11e minute) et pause seulement ; suivi toutes les 5 minutes désactivé. Pause, dans l’ordre : plafond atteint → **rien** ; buts ≥ N du départ → un but de plus s’il en reste, sinon rien ; même N → confirmer ; restant < 1 → rien ; sinon nouvelle suggestion. | — |
+| Journal (section 8) | Régime et Over 2.5, plafond et sa source, Totaux d’équipe (buts max de chaque équipe ou raison de l’absence), Under 3.5 / 4.5 / 5.5 et leur pourcentage, T_P et le nombre de scores qui le soutiennent, but possible, T_U et la cote, N, plafonné, confiance faible, lecture unique, action, pari et cote réelle. Colonnes de test sans décider : Plancher élargi (9.00), répartition des buts restants, ancienne échelle A, hypothèse « 0-0 ≤ 8.00 ». | — |
+
+**Totaux d’équipe chez API-Football (vérifié le 2 décembre 2026, 3 requêtes).** En direct : paris live **58 « Home Team Goals »** et **39 « Away Team Goals »**, lignes Over/Under par équipe (Under 2.5 souvent présent ; sur 29 matchs en direct, 12 avaient l’Under 2.5 des deux équipes). Avant match : paris **16 « Total - Home »** et **17 « Total - Away »** du point `odds` (1 requête par match, non utilisé : PronoFoot ne lit pas les cotes d’avant-match). Coût retenu : **2 requêtes au passage du scan de départ** (communes à tous les matchs du passage), jamais à la pause. L’hypothèse « 0-0 ≤ 8.00 avant le match » est donc relevée **au scan de départ**, pas avant le match.
+
+**Coût par match** (suivi désactivé) : départ = 2 requêtes de lignes Over/Under + 2 de Totaux d’équipe ; pause = 2 ; **6 requêtes au plus**, partagées avec le Plancher et les autres matchs du même passage.
+
+**Section 11 non appliquée** : le pari ciblé reste soumis aux seuils 30 % (ciblé) et 20 % (neutre) du 28 novembre, en attendant la réponse du client.
+
+**Tests.** Les 13 exemples réels de la section 6, le plafond des 10 matchs de la section 7, les pas à pas (Venezia–Bologna, Brest–Paris FC, Man City–Napoli, Huesca–Gérone, Marseille–Le Mans), les trois cas construits et les cinq cas de la pause sont testés ; le scan réel vérifie le régime et le plafond mémorisés au départ et relus à la pause, et la lecture des Totaux d’équipe sur les vraies réponses des paris 58 et 39.
+
+### Version v3 (29 novembre 2026), remplacée en partie par la v5
+
 Module **séparé** du Plancher, qui reste inchangé : deux étiquettes, deux lignes de Journal, deux types d’option. Classe pure `GoalFloorPlus`, appelée par le scan réel (`GoalFloorPlusScanService`). Choix du client du 29 novembre 2026 : **lecture unique** (comme le document) et **scan de suivi toutes les 5 minutes** (au lieu du seul scan vers 5').
 
 | Élément | Règle appliquée | Réglage |
@@ -231,7 +256,7 @@ Module **séparé** du Plancher, qui reste inchangé : deux étiquettes, deux li
 | Résultat | Option `plancher_plus_central` ou `plancher_plus_prudent`, notée à la fin du match comme le Plancher (gagnée si le total final dépasse la ligne), valable jusqu’à la fin du match, jamais invalidée par un but. | — |
 | Statistiques | Tableau « Plancher et Plancher+ » : une colonne par pari (Plancher central, prudent ; Plancher+), avec paris, matchs, gagnés, perdus, taux, cote moyenne et **gain net pour une mise de 1** à la cote réelle. | — |
 
-**Ajustements du 1er décembre 2026** (en attendant la réponse du client, après l’analyse des paris du 30 novembre) :
+**Ajustements du 1er décembre 2026** (en attendant la réponse du client, après l’analyse des paris du 30 novembre ; « T_U ignoré » retiré le 2 décembre par la v5) :
 
 - **T_U ignoré à partir de 3 buts** (`plancher_plus.under_ignored_from_goals` = 3, **provisoire**) : l’échelle B lit l’Under 4.5 comme des « buts de plus » sans tenir compte des buts marqués ; à 4-0, l’Under 4.5 veut dire « plus aucun but » (Benfica – Famalicão, 82e : Under 4.5 à 1.615 converti en +2 buts). À partir du seuil, T_U est calculé et écrit au Journal (« T_U ignoré (3 buts ou plus) ») mais **N = T_P seul** ; ni « lecture unique » ni « confiance faible ». T_P absent : rien.
 - **Suivi toutes les 5 minutes désactivé** par défaut et en production (`plancher_plus.scan_suivi_enabled` = 0, réglage conservé) : il reste le scan de départ et le scan de la pause, comme le document. Coût : 4 requêtes par match au plus, souvent partagées avec le Plancher.

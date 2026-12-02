@@ -16,9 +16,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Scans du module Plancher+ (annexe « Quoi coder v3 », sections 1 à 5) pendant le scan réel, séparés du Plancher :
- * départ (1re mi-temps, minute 3 à 11), suivi toutes les 5 minutes de jeu et pause, jamais au relevé d’un but. Réutilise
- * les relevés du passage (scores exacts, lignes Over/Under du total du match, communes à tous les matchs du passage).
+ * Scans du module Plancher+ (annexe « Quoi coder v5 », sections 2 à 5 et 8) pendant le scan réel, séparés du Plancher :
+ * départ (1re mi-temps, minute 3 à 11) et pause ; le suivi toutes les 5 minutes existe mais est désactivé. Jamais au
+ * relevé d’un but. Au départ, le régime (Over 2.5 à 0-0) et le plafond de buts (lignes Under et Totaux d’équipe) sont
+ * lus puis mémorisés dans l’état du match : la pause les relit, ils ne sont jamais recalculés. Réutilise les relevés du
+ * passage (scores exacts, lignes Over/Under du total du match, Totaux d’équipe au départ).
  * Chaque scan écrit une ligne au Journal (règle « Plancher+ ») ; s’il propose un pari, une alerte « PLANCHER+ » avec une
  * option (central ou prudent), notée à la fin du match, et un message Telegram si le réglage l’autorise.
  */
@@ -86,7 +88,32 @@ final class GoalFloorPlusScanService
         if (! isset($underLines['2.5']) && $oddsMatch?->under25Odds !== null) {
             $underLines['2.5'] = $oddsMatch->under25Odds;
         }
-        $result = $module->scan($home, $away, $reference, $oddsMatch?->exactScoreOdds ?? [], $underLines, $oddsMatch?->overLineOdds ?? [], $posted);
+        if ($kind === 'depart') {
+            // Régime et plafond : lus au départ seulement, puis mémorisés (section 2).
+            $over25 = $oddsMatch?->overLineOdds['2.5'] ?? null;
+            $regime = $module->regime(is_numeric($over25) ? (float) $over25 : null, $home + $away);
+            $ceilingInfo = $module->ceiling($regime, $underLines, $oddsMatch?->teamTotalUnder25 ?? [], $home + $away);
+            $context = [
+                'regime' => $regime,
+                'regimeOver25' => is_numeric($over25) ? (float) $over25 : null,
+                'regimeNote' => $regime !== null ? null : ($home + $away > 0 ? 'non lu : un but déjà marqué au départ' : 'non lu : cote Over 2.5 absente'),
+                'ceiling' => $ceilingInfo['ceiling'],
+                'ceilingSource' => $ceilingInfo['source'],
+                'ceilingDetail' => $ceilingInfo,
+                'ceilingFromDeparture' => false,
+            ];
+        } else {
+            $context = [
+                'regime' => $state['regime'] ?? null,
+                'regimeOver25' => $state['regimeOver25'] ?? null,
+                'regimeNote' => isset($state['depart']) ? null : 'pas de scan de départ : ni régime ni plafond',
+                'ceiling' => is_int($state['ceiling'] ?? null) ? $state['ceiling'] : null,
+                'ceilingSource' => $state['ceilingSource'] ?? null,
+                'ceilingDetail' => null,
+                'ceilingFromDeparture' => isset($state['depart']),
+            ];
+        }
+        $result = $module->scan($home, $away, $reference, $oddsMatch?->exactScoreOdds ?? [], $underLines, $oddsMatch?->overLineOdds ?? [], $posted, $context['ceiling']);
         $proposal = $result['proposal'];
         $notify = $proposal !== null && $this->enabled($settings, 'plancher_plus.notify');
 
@@ -98,15 +125,17 @@ final class GoalFloorPlusScanService
             'scoreOddsLimit' => $module->scoreOddsLimit,
             'lowValueOdds' => $module->lowValueOdds,
             'readingGapMax' => $module->readingGapMax,
-            'scaleA' => $module->scaleA,
+            'minScores' => $module->minScores,
             'scaleB' => $module->scaleB,
+            ...$context,
+            'advice' => GoalFloorPlus::ADVICE[$context['regime']] ?? null,
             ...$result,
             'alreadyPosted' => $posted,
             'oddsAvailable' => $oddsMatch !== null,
             'notified' => $notify,
         ];
 
-        return DB::transaction(function () use ($trackedMatch, $snapshot, $profile, $kind, $details, $proposal, $notify, $now, $footballMatch, $module, $result, $home, $away): array {
+        return DB::transaction(function () use ($trackedMatch, $snapshot, $profile, $kind, $details, $proposal, $notify, $now, $footballMatch, $module, $result, $home, $away, $context): array {
             TrackedMatch::query()->whereKey($trackedMatch->id)->lockForUpdate()->firstOrFail();
             $log = OpportunityLog::query()->create([
                 'tracked_match_id' => $trackedMatch->id,
@@ -130,6 +159,12 @@ final class GoalFloorPlusScanService
             if ($result['n'] !== null) {
                 $state['reference'] = $result['n'];
             }
+            if ($kind === 'depart') {
+                $state['regime'] = $context['regime'];
+                $state['regimeOver25'] = $context['regimeOver25'];
+                $state['ceiling'] = $context['ceiling'];
+                $state['ceilingSource'] = $context['ceilingSource'];
+            }
             $trackedMatch->forceFill(['plancher_plus' => $state])->save();
 
             if ($proposal === null) {
@@ -139,7 +174,7 @@ final class GoalFloorPlusScanService
             $alert = $log->alert()->create([
                 'channel' => $notify ? 'pending' : 'none',
                 'status' => $notify ? 'queued' : 'silent',
-                'message' => $this->formatter->goalFloorPlus($trackedMatch->home_team, $trackedMatch->away_team, $home, $away, $footballMatch->minute, $kind, $result, $module->scoreOddsLimit),
+                'message' => $this->formatter->goalFloorPlus($trackedMatch->home_team, $trackedMatch->away_team, $home, $away, $footballMatch->minute, $kind, [...$context, ...$result], $module->scoreOddsLimit),
                 // Pari sur le total du match : valable jusqu’à la fin du match.
                 'expires_at' => null,
             ]);
@@ -188,11 +223,16 @@ final class GoalFloorPlusScanService
             $this->decimal($settings, 'plancher_plus.score_odds_limit', 8.00),
             $this->decimal($settings, 'plancher_plus.low_value_odds', 1.25),
             $this->integer($settings, 'plancher_plus.reading_gap_max', 1),
-            $this->scale($settings, 'plancher_plus.under25_scale', GoalFloorPlus::SCALE_A),
             $this->scale($settings, 'plancher_plus.under45_scale', GoalFloorPlus::SCALE_B),
             ($settings['plancher_plus.bet_line'] ?? 'central') === 'prudent' ? 'prudent' : 'central',
             $this->decimal($settings, 'plancher_plus.wide_score_odds_limit', 9.00),
-            $this->integer($settings, 'plancher_plus.under_ignored_from_goals', 3),
+            $this->integer($settings, 'plancher_plus.tp_min_scores', 2),
+            $this->decimal($settings, 'plancher_plus.regime_festival_below', 1.40),
+            $this->decimal($settings, 'plancher_plus.regime_controlled_up_to', 1.60),
+            $this->decimal($settings, 'plancher_plus.regime_closed_above', 1.70),
+            $this->decimal($settings, 'plancher_plus.ceiling_validated_percent', 80.0),
+            $this->scale($settings, 'plancher_plus.team_total_scale', GoalFloorPlus::TEAM_TOTAL_SCALE),
+            $this->enabled($settings, 'plancher_plus.team_totals_enabled'),
         );
     }
 
@@ -203,11 +243,21 @@ final class GoalFloorPlusScanService
     {
         $scan = GoalFloorPlus::SCAN_LABELS[$details['scan']] ?? $details['scan'];
         $limit = number_format($details['scoreOddsLimit'], 2, '.', '');
-        $text = "Plancher+, scan {$scan} : "
-            .'T_P '.($details['tp'] === null ? "absent (aucun score ≤ {$limit})" : "{$details['tp']} ({$details['tpCount']} score".($details['tpCount'] > 1 ? 's' : '').' à ce total)')
-            .' ; T_U '.($details['tu'] === null ? "absent (pas de cote Under {$details['underLine']})" : "{$details['tu']} (Under {$details['underLine']} à ".AlertMessageFormatter::odds($details['underOdds']).", échelle {$details['scale']})")
-            .($details['tuIgnored'] ? " ; T_U ignoré ({$details['underIgnoredFromGoals']} buts ou plus)" : '')
-            .' ; N '.($details['n'] ?? 'absent').($details['tuIgnored'] ? ' (T_P seul)' : '');
+        $regime = $details['regime'] === null
+            ? 'régime '.($details['regimeNote'] ?? 'non lu')
+            : "régime {$details['regime']}".($details['regimeOver25'] === null ? '' : ' (Over 2.5 à '.AlertMessageFormatter::odds((float) $details['regimeOver25']).')');
+        $ceiling = $details['ceiling'] === null
+            ? 'aucun plafond'
+            : "plafond {$details['ceiling']} ({$details['ceilingSource']}".($details['ceilingFromDeparture'] ? ', fixé au départ' : '').')';
+        $team = $details['ceilingDetail']['teamControl'] ?? null;
+        $text = "Plancher+, scan {$scan} : {$regime} ; {$ceiling}"
+            .($team === null ? '' : ' ; Totaux d’équipe '.($team === 'appliqué'
+                ? $details['ceilingDetail']['teamTotals']['home']['goals'].' + '.$details['ceilingDetail']['teamTotals']['away']['goals'].' = '.$details['ceilingDetail']['teamCeiling']
+                : $team))
+            .' ; T_P '.($details['tp'] === null ? "absent (aucun total soutenu par {$details['minScores']} scores ≤ {$limit})" : "{$details['tp']} ({$details['tpCount']} scores)")
+            .($details['butPossible'] ? " ; but possible {$details['possible']} (50 %, jamais parié)" : '')
+            .' ; T_U '.($details['tu'] === null ? "absent (pas de cote Under {$details['underLine']})" : "{$details['tu']} (Under {$details['underLine']} à ".AlertMessageFormatter::odds($details['underOdds']).", {$details['scale']})")
+            .' ; N '.($details['n'] ?? 'absent').($details['capped'] ? ' (plafonné)' : '');
         if ($details['singleReading']) {
             $text .= ' (lecture unique)';
         }

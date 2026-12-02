@@ -854,6 +854,36 @@ class ProviderPilotsTest extends TestCase
         Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/odds/live?bet=36'));
     }
 
+    public function test_team_totals_come_from_the_real_live_bets_58_and_39_only_when_requested(): void
+    {
+        config()->set('services.football_api.api_key', 'test-api-key');
+        config()->set('services.football_api.base_url', 'https://api.example.test');
+        $bet23 = json_encode(['response' => array_map(fn (int $id): array => [
+            'fixture' => ['id' => $id, 'status' => ['long' => 'First Half', 'elapsed' => 6]],
+            'status' => ['stopped' => false, 'blocked' => false, 'finished' => false],
+            'teams' => ['home' => ['goals' => 0], 'away' => ['goals' => 0]],
+            'odds' => [['id' => 23, 'name' => 'Final Score', 'values' => [['value' => '0-0', 'odd' => '7', 'suspended' => false]]]],
+        ], [1556723, 1557493])], JSON_THROW_ON_ERROR);
+        Http::fake([
+            'https://api.example.test/odds/live?bet=23' => Http::response($bet23, 200),
+            'https://api.example.test/odds/live?bet=25' => Http::response('{"response":[]}', 200),
+            'https://api.example.test/odds/live?bet=36' => Http::response('{"response":[]}', 200),
+            // Captures réelles du 2 décembre 2026 (paris live 58 « Home Team Goals » et 39 « Away Team Goals »).
+            'https://api.example.test/odds/live?bet=58' => Http::response((string) file_get_contents(database_path('fixtures/api-football/odds-live-bet58.json')), 200),
+            'https://api.example.test/odds/live?bet=39' => Http::response((string) file_get_contents(database_path('fixtures/api-football/odds-live-bet39.json')), 200),
+        ]);
+        $provider = app(ApiFootballOddsProvider::class);
+
+        $this->assertSame([], $provider->getLiveOdds(includeGoalLines: true)->matches[0]->teamTotalUnder25);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'bet=58'));
+
+        $feed = $provider->getLiveOdds(includeGoalLines: true, includeTeamTotals: true);
+        $byId = collect($feed->matches)->keyBy('providerMatchId');
+        $this->assertSame(['home' => 1.05, 'away' => 1.181], $byId['1556723']->teamTotalUnder25);
+        $this->assertSame(['home' => 1.01], $byId['1557493']->teamTotalUnder25, 'Extérieur : seule la ligne 1.5 est proposée, pas d’Under 2.5.');
+        $this->assertSame(5, $feed->requestsUsed, 'bet 23, 25, 36, 58 et 39.');
+    }
+
     public function test_bet_36_failure_keeps_exact_score_odds_and_leaves_under_2_5_unavailable(): void
     {
         config()->set('services.football_api.api_key', 'test-api-key');

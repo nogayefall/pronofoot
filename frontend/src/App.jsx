@@ -43,8 +43,8 @@ const ruleDescriptions = [
   { id: 'F122 · F124 · F126', title: 'Règles complémentaires', status: 'Non défini', detail: 'Formules métier à confirmer par le client.' },
 ]
 
-// Réglages provisoires du Plancher+ (annexe v3) : échelles Under A et B, choix du pari, à recalibrer avec le Journal.
-const PROVISIONAL_SETTINGS = ['plancher_plus.under25_scale', 'plancher_plus.under45_scale', 'plancher_plus.bet_line', 'plancher_plus.under_ignored_from_goals']
+// Réglages provisoires du Plancher+ (annexe v5) : échelle B, régimes, plafond, Totaux d’équipe, choix du pari, à recalibrer avec le Journal.
+const PROVISIONAL_SETTINGS = ['plancher_plus.under45_scale', 'plancher_plus.bet_line', 'plancher_plus.tp_min_scores', 'plancher_plus.regime_festival_below', 'plancher_plus.regime_controlled_up_to', 'plancher_plus.regime_closed_above', 'plancher_plus.ceiling_validated_percent', 'plancher_plus.team_totals_enabled', 'plancher_plus.team_total_scale']
 
 const settingLabels = {
   'scan.odds_interval_seconds': 'Fréquence de lecture des cotes (secondes)',
@@ -109,9 +109,14 @@ const settingLabels = {
   'plancher_plus.low_value_odds': 'Plancher+ : seuil « valeur faible »',
   'plancher_plus.reading_gap_max': 'Plancher+ : écart T_P / T_U « confiance faible »',
   'plancher_plus.wide_score_odds_limit': 'Plancher+ : Plancher élargi (test)',
-  'plancher_plus.under25_scale': 'Plancher+ : échelle A (Under 2.5 → buts)',
   'plancher_plus.under45_scale': 'Plancher+ : échelle B (Under 4.5 → buts de plus)',
-  'plancher_plus.under_ignored_from_goals': 'Plancher+ : T_U ignoré à partir de … buts',
+  'plancher_plus.tp_min_scores': 'Plancher+ : scores nécessaires pour compter un total (T_P)',
+  'plancher_plus.regime_festival_below': 'Plancher+ : régime festival sous (Over 2.5)',
+  'plancher_plus.regime_controlled_up_to': 'Plancher+ : régime maîtrisé jusqu’à (Over 2.5)',
+  'plancher_plus.regime_closed_above': 'Plancher+ : régime fermé au-dessus de (Over 2.5)',
+  'plancher_plus.ceiling_validated_percent': 'Plancher+ : ligne Under validée à partir de (%)',
+  'plancher_plus.team_totals_enabled': 'Plancher+ : contrôle des Totaux d’équipe',
+  'plancher_plus.team_total_scale': 'Plancher+ : table des Totaux d’équipe (Under 2.5 → buts max)',
   'rules.f121x_enabled': 'F121-X : pari neutre sur écart croisé (à confirmer)',
   'rules.f121x_cross_gap_max': 'F121-X : écart croisé maximal (à confirmer)',
   'rules.follow_leader_enabled': 'F121-C.2 : suivre l’équipe qui mène de 2 buts (à confirmer)',
@@ -175,7 +180,13 @@ const settingDescriptions = {
   'plancher_plus.depart_minute_from': 'Minute incluse.',
   'plancher_plus.depart_minute_to': 'Minute incluse.',
   'plancher_plus.scan_suivi_enabled': 'Après le départ, un scan toutes les N minutes de jeu, en 1re et en 2e mi-temps, jamais au relevé d’un but. Désactivé par défaut depuis le 1er décembre 2026 : départ et pause seulement (comme le document).',
-  'plancher_plus.under_ignored_from_goals': 'À partir de ce nombre de buts marqués, l’Under 4.5 ne dit plus combien de buts restent (à 4-0, il veut dire « plus aucun but ») : T_U est écrit au Journal mais N = T_P seul.',
+  'plancher_plus.tp_min_scores': 'Un total ne compte dans T_P que s’il est donné par au moins ce nombre de scores ≤ 8.00. Un total à un seul score est le « but possible » (50 %), noté, jamais parié.',
+  'plancher_plus.regime_festival_below': 'Lu au départ, à 0-0 seulement. Festival : aucun plafond.',
+  'plancher_plus.regime_controlled_up_to': 'Maîtrisé (borne incluse) : plafond 4 si l’Under 4.5 est validé, sinon 5 si l’Under 5.5 l’est.',
+  'plancher_plus.regime_closed_above': 'Fermé : plafond 3 si l’Under 3.5 est validé, sinon 4 si l’Under 4.5 l’est. Entre maîtrisé et fermé : zone grise, aucun plafond.',
+  'plancher_plus.ceiling_validated_percent': 'Une ligne Under est validée quand 1/cote atteint ce pourcentage (80 % = cote de 1.25 ou moins). Le plafond est fixé au départ et jamais recalculé.',
+  'plancher_plus.team_totals_enabled': 'Au départ, à 0-0 : somme des buts max de chaque équipe d’après son Under 2.5 (paris live 58 et 39, 2 requêtes). Le plafond garde le plus bas. Cote absente : contrôle ignoré, noté au Journal.',
+  'plancher_plus.team_total_scale': '[1.4, 1.6, 2] = moins de 1.40 → 1 but ; 1.40 à 1.59 → 2 ; 1.60 à 1.99 → 3 ; 2.00 et plus → 4.',
   'plancher_plus.suivi_interval_minutes': 'Chaque scan dû demande les lignes Over/Under (2 requêtes, communes à tous les matchs du passage et au Plancher).',
   'plancher_plus.scan_pause_enabled': 'Statut mi-temps : confirmer, nouvelle suggestion, un but de plus ou rien. Indépendant de F121-E2.',
   'plancher_plus.notify': 'Désactivé : le scan est seulement inscrit au Journal (les paris sont quand même notés en fin de match).',
@@ -184,8 +195,7 @@ const settingDescriptions = {
   'plancher_plus.low_value_odds': 'Un pari dont la cote est sous ce seuil est affiché « valeur faible », sans être bloqué.',
   'plancher_plus.reading_gap_max': 'Au-delà de cet écart entre T_P et T_U, le scan est marqué « confiance faible » (affiché, pas bloqué).',
   'plancher_plus.wide_score_odds_limit': 'Colonne de test du Journal, sans décider : T_P avec les scores jusqu’à ce seuil.',
-  'plancher_plus.under25_scale': 'À 0-0. Bornes des cotes, la borne incluse passe au palier suivant : [1.4, 2.5, 3.5, 4.5] = moins de 1.40 → 1 but ; 1.40 à 2.49 → 2 ; 2.50 à 3.49 → 3 ; 3.50 à 4.49 → 4 ; 4.50 et plus → 5.',
-  'plancher_plus.under45_scale': 'Avec au moins un but, ajoutés aux buts marqués : [1.35, 2, 3] = moins de 1.35 → 1 but de plus ; 1.35 à 1.99 → 2 ; 2.00 à 2.99 → 3 ; 3.00 et plus → 4.',
+  'plancher_plus.under45_scale': 'Avec au moins un but, ajoutés aux buts marqués (à 0-0, T_U = premier chiffre de l’Under 2.5) : [1.35, 2, 3] = moins de 1.35 → 1 but de plus ; 1.35 à 1.99 → 2 ; 2.00 à 2.99 → 3 ; 3.00 et plus → 4.',
   'rules.f121x_enabled': '|écart domicile − écart extérieur| sous le seuil dans un match ouvert : pari neutre « un but de plus ». Désactivée par défaut.',
   'rules.f121x_cross_gap_max': 'Seuil de l’écart croisé pour F121-X.',
   'rules.follow_leader_enabled': 'Si une équipe mène de 2 buts ou plus, seule cette équipe est évaluée. Désactivée par défaut.',

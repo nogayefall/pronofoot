@@ -374,7 +374,7 @@ test('plancherPlusSummary shows T_P, T_U, N, the action, the bet and the test co
   assert.equal(summary.tests, 'Plancher élargi (≤ 9.00) : 4 · Buts de plus selon l’Under : 0 → 25 %, 1 → 30,5 %')
 
   const single = plancherPlusSummary({ scan: 'depart', tp: null, tpCount: 0, tu: 4, underLine: '2.5', underOdds: 3.545, scale: 'A', n: 4, reference: null, singleReading: true, action: 'proposer', proposal: null, skipped: { bet: 'Over 3.5', reason: 'cote absente ou verrouillée' } })
-  assert.equal(single.tp, 'T_P absent (aucun score ≤ 8.00)')
+  assert.equal(single.tp, 'T_P absent (aucun total soutenu par 2 scores ≤ 8.00)')
   assert.deepEqual(single.flags, ['Lecture unique'])
   assert.equal(single.skipped, 'Over 3.5 : cote absente ou verrouillée')
   assert.equal(single.bet, null)
@@ -406,4 +406,27 @@ test('apiRequestRows lists each day with its total and its types by count', () =
   const rows = apiRequestRows({ apiRequests: [{ day: '2026-12-01', total: 4, failures: 1, byType: { 'odds/live bet=36': 1, 'odds/live bet=23': 2, 'fixtures (live)': 1 } }] })
   assert.deepEqual(rows, [{ key: '2026-12-01', day: '01/12/2026', total: 4, failures: 1, detail: 'odds/live bet=23 : 2 · odds/live bet=36 : 1 · fixtures (live) : 1' }])
   assert.deepEqual(apiRequestRows({}), [])
+})
+
+test('plancherPlusSummary shows the v5 regime, ceiling, supported T_P and possible goal', () => {
+  const summary = plancherPlusSummary({
+    mode: 'Plancher+', scan: 'depart', minute: 5, score: '0-0', scoreOddsLimit: 8, minScores: 2,
+    regime: 'fermé', regimeOver25: 1.81, advice: 'à jouer : Under 4.5', ceiling: 4, ceilingSource: 'Under 4.5', ceilingFromDeparture: false,
+    ceilingDetail: { teamControl: 'appliqué', teamCeiling: 5, teamTotals: { home: { goals: 2 }, away: { goals: 3 } } },
+    tp: 2, tpCount: 2, possible: 3, butPossible: true, tu: 2, underLine: '2.5', underOdds: 2.16, scale: 'premier chiffre', n: 2, capped: false,
+    reference: null, singleReading: false, lowConfidence: false, action: 'proposer', proposal: { type: 'central', bet: 'Over 1.5', odds: 1.236, lowValue: true },
+    oldScaleA: 2, zeroZero: { odds: 9, atMostLimit: false }, wide: { limit: 9, tp: 2 }, distribution: [],
+  })
+  assert.equal(summary.regime, 'Régime fermé (Over 2.5 à 1.81) : à jouer : Under 4.5')
+  assert.equal(summary.ceiling, 'Plafond 4 (Under 4.5) · Totaux d’équipe 2 + 3 = 5')
+  assert.equal(summary.tp, 'T_P 2 (2 scores ≤ 8.00 à ce total)')
+  assert.equal(summary.possible, 'But possible : 3 buts (un seul score, 50 %, jamais parié)')
+  assert.equal(summary.tu, 'T_U 2 (Under 2.5 à 2.16, premier chiffre)')
+  assert.equal(summary.tests, 'Plancher élargi (≤ 9.00) : 2 · Ancienne échelle A : 2 · 0-0 ≤ 8.00 : non (9.00)')
+
+  const pause = plancherPlusSummary({ scan: 'pause', regime: null, regimeNote: 'pas de scan de départ : ni régime ni plafond', ceiling: 4, ceilingSource: 'Under 4.5', ceilingFromDeparture: true, ceilingDetail: null, tp: null, minScores: 2, tu: 5, underLine: '4.5', underOdds: 1.9, scale: 'B', n: 4, capped: true, action: 'proposer' })
+  assert.equal(pause.regime, 'Régime : pas de scan de départ : ni régime ni plafond')
+  assert.equal(pause.ceiling, 'Plafond 4 (Under 4.5, fixé au départ)')
+  assert.equal(pause.tp, 'T_P absent (aucun total soutenu par 2 scores ≤ 8.00)')
+  assert.deepEqual(pause.flags, ['Plafonné'])
 })

@@ -115,7 +115,7 @@ final class AlertMessageFormatter
     }
 
     /**
-     * Scan Plancher+ (annexe « Quoi coder v3 ») : T_P, T_U (et la cote Under lue), N, action et pari proposé.
+     * Scan Plancher+ (annexe « Quoi coder v5 ») : régime, plafond, T_P, T_U (et la cote Under lue), N, action et pari.
      *
      * @param  array<string, mixed>  $scan  Résultat de GoalFloorPlus::scan() avec un pari proposé.
      */
@@ -130,11 +130,12 @@ final class AlertMessageFormatter
         $lines = [
             $title,
             $this->matchLine($homeTeam, $awayTeam, $homeScore, $awayScore, $minute),
+            'Régime '.($scan['regime'] ?? 'non lu').' · '.(($scan['ceiling'] ?? null) === null ? 'aucun plafond' : 'plafond '.$scan['ceiling'].' ('.$scan['ceilingSource'].')'),
             'T_P '.($scan['tp'] ?? 'absent').' · T_U '.($scan['tu'] === null ? 'absent' : $scan['tu'].' (Under '.$scan['underLine'].' à '.self::odds((float) $scan['underOdds']).')')
-                .' · N = '.$scan['n'],
+                .' · N = '.$scan['n'].(($scan['capped'] ?? false) ? ' (plafonné)' : ''),
         ];
-        if ($scan['tuIgnored'] ?? false) {
-            $lines[] = 'T_U ignoré ('.$scan['underIgnoredFromGoals'].' buts ou plus) : N = T_P seul.';
+        if ($scan['butPossible'] ?? false) {
+            $lines[] = 'But possible : '.$scan['possible'].' buts (50 %, jamais parié).';
         }
         if ($scan['action'] !== 'proposer') {
             $lines[] = 'À ce scan : '.$scan['action'];

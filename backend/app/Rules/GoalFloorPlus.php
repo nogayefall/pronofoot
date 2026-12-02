@@ -3,21 +3,25 @@
 namespace App\Rules;
 
 /**
- * Module Plancher+ (annexe client « Quoi coder v3 », sections 1 à 5, 29 novembre 2026) : classe pure, séparée du
- * Plancher existant (GoalFloor), qu’elle ne modifie pas. Traduction de total_plancher(), total_under(), consensus(),
- * pari_over(), scan_depart() et scan_pause().
+ * Module Plancher+ (annexe client « Quoi coder v5 », 2 décembre 2026, sections 2 à 5) : classe pure, séparée du
+ * Plancher existant (GoalFloor), qu’elle ne modifie pas. Traduction de regimes.py (regime_over25, plafond, buts_equipe)
+ * et du code Plancher+ (total_plancher, total_plancher_possible, total_under, consensus, scan_depart, scan_pause).
  *
- *  - T_P : total maximal des scores exacts atteignables de cote <= 8.00 (8.00 inclus), même calcul que le Plancher.
- *  - T_U : à 0-0, cote Under 2.5 convertie en buts par l’échelle A ; avec au moins un but, cote Under 4.5 convertie en
- *    buts de plus par l’échelle B, plus les buts déjà marqués. Échelles provisoires, réglables dans Paramètres.
- *  - À partir de 3 buts marqués (réglage provisoire du 1er décembre 2026), T_U est journalisé mais ignoré : N = T_P seul.
- *  - N = min(T_P, T_U) ; une seule lecture disponible : on la prend (« lecture unique », choix du client du
- *    29 novembre 2026) ; |T_P − T_U| > 1 : « confiance faible » (affiché, pas bloqué).
- *  - Pari central Over (N − 0.5) ou prudent Over (N − 1.5) selon le réglage (point ouvert 6 du document) ; jamais une
- *    ligne déjà acquise, déjà posée par le Plancher+ ou sans cote ; cote < 1.25 : « valeur faible » (pas bloqué).
- *  - Scans : départ (1re mi-temps, minute 3 à 11), suivi toutes les 5 minutes de jeu (demande du client du
- *    29 novembre 2026) et pause. Le suivi et la pause comparent N au N de référence (dernier N calculé) : confirmer,
- *    nouvelle suggestion, un but de plus, ou rien (logique de scan_pause() du document).
+ *  - Régime d’après l’Over 2.5, à 0-0 seulement (jamais à la pause) : festival < 1.40, maîtrisé 1.40 à 1.60 inclus,
+ *    zone grise de 1.60 à 1.70, fermé > 1.70. Il ne pose aucun pari : il fixe le plafond.
+ *  - Plafond, fixé au scan de départ puis mémorisé : maîtrisé, Under 4.5 validé → 4, sinon Under 5.5 validé → 5 ;
+ *    fermé, Under 3.5 validé → 3, sinon Under 4.5 validé → 4 ; festival et zone grise : aucun. Une ligne Under est
+ *    validée quand 1/cote >= 80 %. Contrôle des Totaux d’équipe (tous régimes, à 0-0) : somme des buts max des deux
+ *    équipes d’après leur Under 2.5 (table provisoire). Plafond = le plus bas.
+ *  - T_P : plus grand total soutenu par au moins 2 scores atteignables de cote <= 8.00. Le plus grand total soutenu
+ *    par un seul score = « but possible, 50 % » : noté, jamais parié.
+ *  - T_U : à 0-0, premier chiffre de l’Under 2.5 (minimum 1) ; avec au moins un but, buts + échelle B sur l’Under 4.5.
+ *  - N = min(T_P, T_U, plafond) ; une seule lecture : on la prend ; |T_P − T_U| > 1 : « confiance faible ».
+ *  - Pari central Over (N − 0.5) (prudent Over (N − 1.5) en réglage) ; jamais une ligne acquise, déjà posée par le
+ *    Plancher+ ou sans cote ; cote < 1.25 : « valeur faible ».
+ *  - Pause (et suivi, désactivé par défaut) : plafond atteint → rien ; buts >= N du départ → un but de plus s’il en
+ *    reste, sinon rien ; même N → confirmer ; restant < 1 → rien ; sinon nouvelle suggestion.
+ * Tous les seuils sont des réglages provisoires (Paramètres).
  */
 final class GoalFloorPlus
 {
@@ -35,28 +39,55 @@ final class GoalFloorPlus
 
     public const NOTHING = 'rien';
 
-    /** Échelle A (document v3) : Under 2.5 à 0-0 → buts. Moins de 1.40 → 1 ; 1.40 à 2.49 → 2 ; … ; 4.50 et plus → 5. */
+    public const CEILING_REACHED = 'rien (plafond atteint)';
+
+    public const FESTIVAL = 'festival';
+
+    public const CONTROLLED = 'maîtrisé';
+
+    public const CLOSED = 'fermé';
+
+    public const GREY = 'zone grise';
+
+    /** Consignes du document (section 2), affichées au Journal : lecture de contexte, aucun pari. */
+    public const ADVICE = [
+        self::FESTIVAL => 'à jouer : Over 3.5, Over 4.5 ; aucun Under ne limite les buts',
+        self::CONTROLLED => 'à jouer : Over 2.5 ; Under 4.5 piège, Under 5.5 sécurité ; 2 à 4 buts, 5 parfois',
+        self::CLOSED => 'à jouer : Under 4.5 ; à éviter : Over élevés ; 1 à 3 buts',
+        self::GREY => 'aucune consigne : lire le Plancher+',
+    ];
+
+    /** Ancienne échelle A (v3), gardée seulement comme colonne de test du Journal (section 8). */
     public const SCALE_A = [1.40, 2.50, 3.50, 4.50];
 
-    /** Échelle B (document v3) : Under 4.5 → buts de plus. Moins de 1.35 → 1 ; 1.35 à 1.99 → 2 ; … ; 3.00 et plus → 4. */
+    /** Échelle B provisoire : Under 4.5 → buts de plus. Moins de 1.35 → 1 ; 1.35 à 1.99 → 2 ; 2.00 à 2.99 → 3 ; 3.00 et plus → 4. */
     public const SCALE_B = [1.35, 2.00, 3.00];
 
+    /** Table provisoire des Totaux d’équipe : Under 2.5 d’une équipe → buts max. Moins de 1.40 → 1 ; 1.40 à 1.59 → 2 ; 1.60 à 1.99 → 3 ; 2.00 et plus → 4. */
+    public const TEAM_TOTAL_SCALE = [1.40, 1.60, 2.00];
+
     /**
-     * @param  list<float>  $scaleA  Bornes croissantes de l’échelle A.
      * @param  list<float>  $scaleB  Bornes croissantes de l’échelle B.
      * @param  string  $betType  « central » (Over N − 0.5) ou « prudent » (Over N − 1.5).
      * @param  float  $wideScoreOddsLimit  Plancher élargi (colonne de test, sans décider) : scores jusqu’à 9.00 inclus.
-     * @param  int|null  $underIgnoredFromGoals  À partir de ce nombre de buts marqués, T_U ne décide plus (N = T_P seul).
+     * @param  int  $minScores  Nombre de scores <= 8.00 qui doivent soutenir un total pour qu’il compte dans T_P.
+     * @param  float  $ceilingPercent  Une ligne Under est validée quand 1/cote atteint ce pourcentage (80 %).
+     * @param  list<float>  $teamTotalScale  Bornes croissantes de la table des Totaux d’équipe.
      */
     public function __construct(
         public readonly float $scoreOddsLimit = 8.00,
         public readonly float $lowValueOdds = 1.25,
         public readonly int $readingGapMax = 1,
-        public readonly array $scaleA = self::SCALE_A,
         public readonly array $scaleB = self::SCALE_B,
         public readonly string $betType = 'central',
         public readonly float $wideScoreOddsLimit = 9.00,
-        public readonly ?int $underIgnoredFromGoals = 3,
+        public readonly int $minScores = 2,
+        public readonly float $festivalBelow = 1.40,
+        public readonly float $controlledUpTo = 1.60,
+        public readonly float $closedAbove = 1.70,
+        public readonly float $ceilingPercent = 80.0,
+        public readonly array $teamTotalScale = self::TEAM_TOTAL_SCALE,
+        public readonly bool $teamTotalsEnabled = true,
     ) {}
 
     /**
@@ -78,69 +109,151 @@ final class GoalFloorPlus
     }
 
     /**
-     * consensus() du document, avec le détail à journaliser (section 5) et les colonnes de test (Plancher élargi,
-     * répartition des buts restants par les cotes Under).
+     * regime_over25() : régime du match, à 0-0 seulement ; null sans cote Over 2.5 ou dès qu’un but est marqué.
+     */
+    public function regime(?float $over25Odds, int $goals): ?string
+    {
+        $odds = $this->price($over25Odds);
+        if ($odds === null || $goals > 0) {
+            return null;
+        }
+
+        return match (true) {
+            $odds < $this->festivalBelow => self::FESTIVAL,
+            $odds <= $this->controlledUpTo => self::CONTROLLED,
+            $odds > $this->closedAbove => self::CLOSED,
+            default => self::GREY,
+        };
+    }
+
+    /**
+     * plafond() : plafond de buts fixé au départ, avec sa source et le détail des lignes Under et des Totaux d’équipe.
+     *
+     * @param  array<string, int|float|string|null>  $underLineOdds  Cotes Under du total du match par ligne.
+     * @param  array{home?: float, away?: float}  $teamTotalUnder25  Under 2.5 de chaque équipe.
+     * @return array{ceiling: int|null, source: string|null, under: array<string, array{odds: float|null, percent: float|null, validated: bool}>, underCeiling: int|null, underSource: string|null, teamCeiling: int|null, teamTotals: array{home: array{odds: float|null, goals: int|null}, away: array{odds: float|null, goals: int|null}}, teamControl: string, threeGoalsPossible: bool, ceilingFourValidated: bool}
+     */
+    public function ceiling(?string $regime, array $underLineOdds, array $teamTotalUnder25, int $goals): array
+    {
+        $under = [];
+        foreach (['3.5', '4.5', '5.5'] as $line) {
+            $odds = $this->price($underLineOdds[$line] ?? null);
+            $percent = $odds === null ? null : round(100 / $odds, 1);
+            $under[$line] = ['odds' => $odds, 'percent' => $percent, 'validated' => $odds !== null && 100 / $odds >= $this->ceilingPercent - 1e-9];
+        }
+
+        [$underCeiling, $underSource] = match (true) {
+            $regime === self::CONTROLLED && $under['4.5']['validated'] => [4, 'Under 4.5'],
+            $regime === self::CONTROLLED && $under['5.5']['validated'] => [5, 'Under 5.5'],
+            $regime === self::CLOSED && $under['3.5']['validated'] => [3, 'Under 3.5'],
+            $regime === self::CLOSED && $under['4.5']['validated'] => [4, 'Under 4.5'],
+            default => [null, null],
+        };
+
+        $home = $this->price($teamTotalUnder25['home'] ?? null);
+        $away = $this->price($teamTotalUnder25['away'] ?? null);
+        $teamTotals = [
+            'home' => ['odds' => $home, 'goals' => $home === null ? null : self::scale($home, $this->teamTotalScale)],
+            'away' => ['odds' => $away, 'goals' => $away === null ? null : self::scale($away, $this->teamTotalScale)],
+        ];
+        [$teamCeiling, $teamControl] = match (true) {
+            ! $this->teamTotalsEnabled => [null, 'désactivé dans Paramètres'],
+            $goals > 0 => [null, 'non lu : score différent de 0-0'],
+            $home === null || $away === null => [null, 'ignoré : cote Under 2.5 '.($home === null && $away === null ? 'des deux équipes' : ($home === null ? 'de l’équipe à domicile' : 'de l’équipe à l’extérieur')).' absente'],
+            default => [$teamTotals['home']['goals'] + $teamTotals['away']['goals'], 'appliqué'],
+        };
+
+        $candidates = array_filter([$underCeiling, $teamCeiling], fn (?int $value): bool => $value !== null);
+        $ceiling = $candidates === [] ? null : min($candidates);
+        $source = match (true) {
+            $ceiling === null => null,
+            $underCeiling === $ceiling && $teamCeiling === $ceiling => "{$underSource} et Totaux d’équipe",
+            $underCeiling === $ceiling => $underSource,
+            default => 'Totaux d’équipe',
+        };
+
+        return [
+            'ceiling' => $ceiling,
+            'source' => $source,
+            'under' => $under,
+            'underCeiling' => $underCeiling,
+            'underSource' => $underSource,
+            'teamCeiling' => $teamCeiling,
+            'teamTotals' => $teamTotals,
+            'teamControl' => $teamControl,
+            // contexte() du document : Under 3.5 sous 70 % (3 buts possibles), Under 4.5 à 80 % ou plus.
+            'threeGoalsPossible' => $under['3.5']['odds'] !== null && 100 / $under['3.5']['odds'] < 70,
+            'ceilingFourValidated' => $under['4.5']['validated'],
+        ];
+    }
+
+    /**
+     * consensus() du document, avec le détail à journaliser (section 8) et les colonnes de test.
      *
      * @param  array<string, int|float|string|null>  $exactScoreOdds  Cotes de score exact (« 1-2 » => 6.5).
      * @param  array<string, int|float|string|null>  $underLineOdds  Cotes Under du total du match par ligne (« 2.5 » => 2.16).
-     * @return array{goals: int, list: list<array{score: string, odds: float}>, tp: int|null, tpCount: int, tu: int|null, underLine: string, underOdds: float|null, scale: string, n: int|null, remaining: int|null, tuIgnored: bool, underIgnoredFromGoals: int|null, lowConfidence: bool, singleReading: bool, missing: list<string>, wide: array{limit: float, tp: int|null, count: int}, distribution: list<array{goals: int, percent: float|null}>}
+     * @param  int|null  $ceiling  Plafond mémorisé au départ (null : aucun).
+     * @return array<string, mixed>
      */
-    public function consensus(int $homeScore, int $awayScore, array $exactScoreOdds, array $underLineOdds): array
+    public function consensus(int $homeScore, int $awayScore, array $exactScoreOdds, array $underLineOdds, ?int $ceiling = null): array
     {
         $goals = $homeScore + $awayScore;
-        $strict = (new GoalFloor($this->scoreOddsLimit))->summary($homeScore, $awayScore, $exactScoreOdds);
-        $wide = (new GoalFloor($this->wideScoreOddsLimit))->summary($homeScore, $awayScore, $exactScoreOdds);
-        $tp = $strict['totalMax'] ?? null;
+        $strict = $this->totals($homeScore, $awayScore, $exactScoreOdds, $this->scoreOddsLimit);
+        $wide = $this->totals($homeScore, $awayScore, $exactScoreOdds, $this->wideScoreOddsLimit);
 
         $underLine = $goals === 0 ? '2.5' : '4.5';
         $underOdds = $this->price($underLineOdds[$underLine] ?? null);
         $tu = match (true) {
             $underOdds === null => null,
-            $goals === 0 => self::scale($underOdds, $this->scaleA),
+            $goals === 0 => max(1, (int) floor($underOdds)),
             default => $goals + self::scale($underOdds, $this->scaleB),
         };
 
-        // Ajustement du 1er décembre 2026 (provisoire) : à partir de 3 buts marqués, l’Under 4.5 ne dit plus « buts de
-        // plus » (à 4-0, il veut dire « plus aucun but ») : T_U est journalisé mais ne décide plus, N = T_P seul.
-        $tuIgnored = $this->underIgnoredFromGoals !== null && $goals >= $this->underIgnoredFromGoals;
-        $readings = array_values(array_filter([$tp, $tuIgnored ? null : $tu], fn (?int $total): bool => $total !== null));
+        $readings = array_values(array_filter([$strict['tp'], $tu], fn (?int $total): bool => $total !== null));
         $n = $readings === [] ? null : min($readings);
+        $capped = $n !== null && $ceiling !== null && $ceiling < $n;
+        if ($capped) {
+            $n = $ceiling;
+        }
+        $zeroZero = $goals === 0 ? $this->price($exactScoreOdds['0-0'] ?? null) : null;
 
         return [
             'goals' => $goals,
-            'list' => $strict['list'] ?? [],
-            'tp' => $tp,
-            'tpCount' => $this->countAtTotal($strict['list'] ?? [], $tp),
+            'list' => $strict['list'],
+            'totals' => $strict['counts'],
+            'tp' => $strict['tp'],
+            'tpCount' => $strict['tp'] === null ? 0 : $strict['counts'][$strict['tp']],
+            'possible' => $strict['possible'],
             'tu' => $tu,
             'underLine' => $underLine,
             'underOdds' => $underOdds,
-            'scale' => $goals === 0 ? 'A' : 'B',
+            'scale' => $goals === 0 ? 'premier chiffre' : 'B',
+            'ceiling' => $ceiling,
             'n' => $n,
+            'capped' => $capped,
             'remaining' => $n === null ? null : $n - $goals,
-            'tuIgnored' => $tuIgnored,
-            'underIgnoredFromGoals' => $this->underIgnoredFromGoals,
-            'lowConfidence' => ! $tuIgnored && $tp !== null && $tu !== null && abs($tp - $tu) > $this->readingGapMax,
-            'singleReading' => ! $tuIgnored && count($readings) === 1,
-            'missing' => array_values(array_filter([$tp === null ? 'T_P' : null, ! $tuIgnored && $tu === null ? 'T_U' : null])),
-            'wide' => [
-                'limit' => $this->wideScoreOddsLimit,
-                'tp' => $wide['totalMax'] ?? null,
-                'count' => $this->countAtTotal($wide['list'] ?? [], $wide['totalMax'] ?? null),
-            ],
+            'butPossible' => $strict['possible'] !== null && $n !== null && $strict['possible'] > $n,
+            'lowConfidence' => $strict['tp'] !== null && $tu !== null && abs($strict['tp'] - $tu) > $this->readingGapMax,
+            'singleReading' => count($readings) === 1,
+            'missing' => array_values(array_filter([$strict['tp'] === null ? 'T_P' : null, $tu === null ? 'T_U' : null])),
+            'wide' => ['limit' => $this->wideScoreOddsLimit, 'tp' => $wide['tp'], 'count' => $wide['tp'] === null ? 0 : $wide['counts'][$wide['tp']]],
+            'oldScaleA' => $goals === 0 && $underOdds !== null ? self::scale($underOdds, self::SCALE_A) : null,
+            'zeroZero' => $goals === 0 ? ['odds' => $zeroZero, 'atMostLimit' => $zeroZero !== null && $zeroZero <= $this->scoreOddsLimit] : null,
             'distribution' => $this->distribution($goals, $underLineOdds),
         ];
     }
 
     /**
-     * Un scan : consensus, action (départ ou sans référence : proposer ; suivi et pause : confirmer, nouvelle
-     * suggestion, un but de plus, rien) et pari. Le pari « confirmer » n’est reposé que s’il n’a jamais été posé (cote
-     * absente au scan précédent, par exemple) : une ligne déjà posée n’est jamais reposée.
+     * Un scan : consensus plafonné, action et pari. Départ (ou sans N de référence) : proposer ; pause et suivi : les
+     * cinq cas de la section 4. Le pari « confirmer » n’est reposé que s’il n’a jamais été posé (cote absente au
+     * départ, par exemple) : une ligne déjà posée n’est jamais reposée.
      *
      * @param  int|null  $reference  N du dernier scan de ce match (N_dép du document), null s’il n’y en a pas.
      * @param  array<string, int|float|string|null>  $exactScoreOdds
      * @param  array<string, int|float|string|null>  $underLineOdds
      * @param  array<string, int|float|string|null>  $overLineOdds  Cotes Over du total du match par ligne.
      * @param  list<float>  $alreadyPosted  Lignes Over déjà posées par le Plancher+ sur ce match.
+     * @param  int|null  $ceiling  Plafond fixé au départ.
      * @return array<string, mixed>
      */
     public function scan(
@@ -151,8 +264,9 @@ final class GoalFloorPlus
         array $underLineOdds,
         array $overLineOdds,
         array $alreadyPosted,
+        ?int $ceiling = null,
     ): array {
-        $consensus = $this->consensus($homeScore, $awayScore, $exactScoreOdds, $underLineOdds);
+        $consensus = $this->consensus($homeScore, $awayScore, $exactScoreOdds, $underLineOdds, $ceiling);
         $goals = $consensus['goals'];
         $n = $consensus['n'];
         $remaining = $consensus['remaining'];
@@ -160,6 +274,7 @@ final class GoalFloorPlus
 
         [$action, $line] = match (true) {
             $n === null => [self::NOTHING, null],
+            $ceiling !== null && $goals >= $ceiling => [self::CEILING_REACHED, null],
             $reference === null => $remaining < 1 ? [self::NOTHING, null] : [self::PROPOSE, $n - $offset],
             $goals >= $reference => $remaining >= 1 ? [self::ONE_MORE_GOAL, $goals + 0.5] : [self::NOTHING, null],
             $n === $reference => [self::CONFIRM, $n - $offset],
@@ -190,8 +305,7 @@ final class GoalFloorPlus
 
     /**
      * Scan Plancher+ dû : « depart » (1re mi-temps, dans la fenêtre), « pause » (mi-temps), « suivi » (1re ou 2e
-     * mi-temps, au moins $interval minutes de jeu après le scan précédent ; premier scan d’un match suivi après la
-     * fenêtre de départ), sinon null.
+     * mi-temps, au moins $interval minutes de jeu après le scan précédent ; désactivé par défaut), sinon null.
      *
      * @param  string|null  $phase  « 1H », « HT » ou « 2H ».
      * @param  array<string, mixed>|null  $state  État du match : depart, pause (faits), lastMinute.
@@ -230,6 +344,27 @@ final class GoalFloorPlus
     }
 
     /**
+     * totaux_plancher() et total_plancher() : scores atteignables de cote <= $limit, nombre de scores par total, T_P
+     * (plus grand total soutenu par au moins minScores scores) et total « possible » (plus grand total de la liste).
+     *
+     * @param  array<string, int|float|string|null>  $exactScoreOdds
+     * @return array{list: list<array{score: string, odds: float}>, counts: array<int, int>, tp: int|null, possible: int|null}
+     */
+    private function totals(int $homeScore, int $awayScore, array $exactScoreOdds, float $limit): array
+    {
+        $list = (new GoalFloor($limit))->summary($homeScore, $awayScore, $exactScoreOdds)['list'] ?? [];
+        $counts = [];
+        foreach ($list as $item) {
+            [$home, $away] = array_map('intval', explode('-', $item['score']));
+            $counts[$home + $away] = ($counts[$home + $away] ?? 0) + 1;
+        }
+        ksort($counts);
+        $supported = array_keys(array_filter($counts, fn (int $count): bool => $count >= $this->minScores));
+
+        return ['list' => $list, 'counts' => $counts, 'tp' => $supported === [] ? null : max($supported), 'possible' => $counts === [] ? null : max(array_keys($counts))];
+    }
+
+    /**
      * Répartition des buts restants d’après les cotes Under (colonne de test, sans décider) : 1/cote de chaque ligne,
      * par différence. 0 but de plus = 1/Under (g + 0.5) ; k buts de plus = 1/Under (g + k + 0.5) − 1/Under (g + k − 0.5).
      *
@@ -251,18 +386,6 @@ final class GoalFloorPlus
         }
 
         return $rows;
-    }
-
-    /**
-     * @param  list<array{score: string, odds: float}>  $list
-     */
-    private function countAtTotal(array $list, ?int $total): int
-    {
-        return $total === null ? 0 : count(array_filter($list, function (array $item) use ($total): bool {
-            [$home, $away] = array_map('intval', explode('-', $item['score']));
-
-            return $home + $away === $total;
-        }));
     }
 
     /**

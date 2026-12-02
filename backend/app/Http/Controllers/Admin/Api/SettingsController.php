@@ -86,9 +86,14 @@ final class SettingsController extends Controller
         'plancher_plus.low_value_odds' => '1.25',
         'plancher_plus.reading_gap_max' => '1',
         'plancher_plus.wide_score_odds_limit' => '9.00',
-        'plancher_plus.under25_scale' => '[1.4,2.5,3.5,4.5]',
         'plancher_plus.under45_scale' => '[1.35,2,3]',
-        'plancher_plus.under_ignored_from_goals' => '3',
+        'plancher_plus.tp_min_scores' => '2',
+        'plancher_plus.regime_festival_below' => '1.40',
+        'plancher_plus.regime_controlled_up_to' => '1.60',
+        'plancher_plus.regime_closed_above' => '1.70',
+        'plancher_plus.ceiling_validated_percent' => '80',
+        'plancher_plus.team_totals_enabled' => '1',
+        'plancher_plus.team_total_scale' => '[1.4,1.6,2]',
     ];
 
     public function index(): JsonResponse
@@ -227,7 +232,7 @@ final class SettingsController extends Controller
         }
 
         $number = (float) $value;
-        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence'], true)
+        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence', 'plancher_plus.ceiling_validated_percent'], true)
             && $number > 100) {
             throw new InvalidArgumentException('La valeur ne peut pas dépasser 100.');
         }
@@ -275,7 +280,7 @@ final class SettingsController extends Controller
             'rules.vitality_normalization_references' => (new VitalityCalculator)->assertValidScale($value),
             'rules.decision_pipeline' => new RuleConfiguration(pipeline: array_values($value)),
             'scan.auto_league_ids' => $this->assertLeagueIds($value),
-            'plancher_plus.under25_scale', 'plancher_plus.under45_scale' => $this->assertOddsScale($value),
+            'plancher_plus.under45_scale', 'plancher_plus.team_total_scale' => $this->assertOddsScale($value),
             default => null,
         };
 
@@ -295,7 +300,8 @@ final class SettingsController extends Controller
     }
 
     /**
-     * Échelle Under du Plancher+ : bornes de cote croissantes, supérieures à 1 (moins de la 1re borne → 1 but).
+     * Échelle du Plancher+ (échelle B, Totaux d’équipe) : bornes de cote croissantes, supérieures à 1 (moins de la 1re
+     * borne → 1 but).
      *
      * @param  array<mixed>  $value
      */

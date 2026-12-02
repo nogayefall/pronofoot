@@ -248,7 +248,8 @@ export function PlancherDetails({ summary }) {
 }
 
 /**
- * Détail d’un scan Plancher+ dans le Journal : T_P, T_U, N, action, pari et colonnes de test (sans décider).
+ * Détail d’un scan Plancher+ dans le Journal : régime, plafond, T_P, but possible, T_U, N, action, pari et colonnes de
+ * test (sans décider).
  */
 export function PlancherPlusDetails({ summary }) {
   if (!summary) return null
@@ -256,7 +257,10 @@ export function PlancherPlusDetails({ summary }) {
   return (
     <div className="plancher">
       <p className="plancher-title"><strong>{summary.title}</strong>{summary.moment && <span className="num"> · {summary.moment}</span>}</p>
+      {summary.regime && <p>{summary.regime}</p>}
+      {summary.ceiling && <p className="num">{summary.ceiling}</p>}
       <p className="num">{summary.tp}</p>
+      {summary.possible && <p className="plancher-note num">{summary.possible}</p>}
       <p className="num">{summary.tu}</p>
       <p className="num"><strong>{summary.n}</strong>{summary.flags.map((flag) => <Fragment key={flag}> <Pill tone="high" dot={false}>{flag}</Pill></Fragment>)}</p>
       {summary.action && <p>Action : {summary.action}</p>}

@@ -251,9 +251,12 @@ class AdminApiTest extends TestCase
     public function test_plancher_plus_scales_and_bet_line_are_validated_and_reset_to_the_document_values(): void
     {
         $this->patchJson(route('admin.api.settings.update'), [
-            'settings' => ['plancher_plus.under25_scale' => [1.3, 2.4, 3.6, 4.6], 'plancher_plus.bet_line' => 'prudent'],
+            'settings' => ['plancher_plus.team_total_scale' => [1.3, 1.7, 2.1], 'plancher_plus.bet_line' => 'prudent', 'plancher_plus.ceiling_validated_percent' => 85],
         ])->assertOk();
-        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under25_scale', 'value' => '[1.3,2.4,3.6,4.6]']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.team_total_scale', 'value' => '[1.3,1.7,2.1]']);
+        $this->patchJson(route('admin.api.settings.update'), ['settings' => ['plancher_plus.ceiling_validated_percent' => 120]])->assertUnprocessable();
+        $this->assertDatabaseMissing('settings', ['key' => 'plancher_plus.under25_scale']);
+        $this->assertDatabaseMissing('settings', ['key' => 'plancher_plus.under_ignored_from_goals']);
 
         foreach ([[2.5, 1.4], [0.9, 2], [], ['1.4']] as $scale) {
             $this->patchJson(route('admin.api.settings.update'), ['settings' => ['plancher_plus.under45_scale' => $scale]])
@@ -263,7 +266,9 @@ class AdminApiTest extends TestCase
             ->assertUnprocessable();
 
         $this->postJson(route('admin.api.settings.reset'))->assertOk();
-        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under25_scale', 'value' => '[1.4,2.5,3.5,4.5]']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.team_total_scale', 'value' => '[1.4,1.6,2]']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.ceiling_validated_percent', 'value' => '80']);
+        $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.tp_min_scores', 'value' => '2']);
         $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.under45_scale', 'value' => '[1.35,2,3]']);
         $this->assertDatabaseHas('settings', ['key' => 'plancher_plus.bet_line', 'value' => 'central']);
     }

@@ -14,7 +14,7 @@ final class ApiFootballOddsProvider implements OddsProvider
 {
     public function __construct(private readonly ApiFootballMapper $mapper) {}
 
-    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false): OddsFeed
+    public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false): OddsFeed
     {
         $baseUrl = rtrim(trim((string) config('services.football_api.base_url')), '/');
         $apiKey = trim((string) config('services.football_api.api_key'));
@@ -69,11 +69,11 @@ final class ApiFootballOddsProvider implements OddsProvider
         }
 
         $feed = $this->mapper->mapOdds($response->body(), 1, $remaining, $this->limit($response));
-        if ((! $includeUnder25 && ! $includeGoalLines) || $feed->reachable !== true) {
+        if ((! $includeUnder25 && ! $includeGoalLines && ! $includeTeamTotals) || $feed->reachable !== true) {
             return $feed;
         }
 
-        return $this->withTotalOdds($feed, $baseUrl, $apiKey, $includeGoalLines);
+        return $this->withTotalOdds($feed, $baseUrl, $apiKey, $includeGoalLines || $includeTeamTotals, $includeTeamTotals);
     }
 
     /**
@@ -81,8 +81,10 @@ final class ApiFootballOddsProvider implements OddsProvider
      * Plancher, appel odds/live?bet=25 (« Match Goals ») : constaté en direct le 23 novembre 2026, bet 36 ne donne souvent
      * que la ligne principale (parfois un quart de ligne) et bet 25 les lignes .5 ; les deux sont réunis, bet 25 d’abord.
      * Un échec n’invalide pas les cotes de score exact : les cotes manquantes restent simplement indisponibles.
+     * Totaux d’équipe (Plancher+, scan de départ) : paris live 58 « Home Team Goals » et 39 « Away Team Goals », lignes
+     * Over/Under par équipe constatées le 2 décembre 2026 ; seule la cote Under 2.5 de chaque équipe est gardée.
      */
-    private function withTotalOdds(OddsFeed $feed, string $baseUrl, string $apiKey, bool $goalLines): OddsFeed
+    private function withTotalOdds(OddsFeed $feed, string $baseUrl, string $apiKey, bool $goalLines, bool $teamTotals = false): OddsFeed
     {
         $requestsRemaining = $feed->requestsRemaining;
         $requestsLimit = $feed->requestsLimit;
@@ -144,6 +146,36 @@ final class ApiFootballOddsProvider implements OddsProvider
             }
         }
 
+        $teamTotalUnder25 = [];
+        foreach ($teamTotals ? [58 => 'home', 39 => 'away'] : [] as $bet => $side) {
+            try {
+                $response = Http::acceptJson()
+                    ->timeout((int) config('services.football_api.timeout', 10))
+                    ->withHeaders(['x-apisports-key' => $apiKey])
+                    ->get($baseUrl.'/odds/live', ['bet' => $bet]);
+                $requestsUsed++;
+                $requestsRemaining = $this->remaining($response) ?? $requestsRemaining;
+                $requestsLimit = $this->limit($response) ?? $requestsLimit;
+            } catch (ConnectionException) {
+                $requestsUsed++;
+                $messages[] = "Totaux d’équipe incomplets : échec de connexion au point odds/live?bet={$bet}.";
+
+                continue;
+            }
+
+            $lines = $response->successful() ? $this->mapper->mapGoalLineOdds($response->body(), $bet, 'Under') : null;
+            if ($lines === null) {
+                $messages[] = "Totaux d’équipe incomplets : réponse odds/live?bet={$bet} inexploitable (HTTP {$response->status()}).";
+
+                continue;
+            }
+            foreach ($lines as $fixtureId => $byLine) {
+                if (isset($byLine['2.5'])) {
+                    $teamTotalUnder25[(string) $fixtureId][$side] = $byLine['2.5'];
+                }
+            }
+        }
+
         $matches = array_map(fn (OddsMatch $match): OddsMatch => new OddsMatch(
             providerMatchId: $match->providerMatchId,
             exactScoreOdds: $match->exactScoreOdds,
@@ -155,6 +187,7 @@ final class ApiFootballOddsProvider implements OddsProvider
             under25Odds: $under25Odds[$match->providerMatchId] ?? null,
             overLineOdds: $overLineOdds[$match->providerMatchId] ?? [],
             underLineOdds: $underLineOdds[$match->providerMatchId] ?? [],
+            teamTotalUnder25: $teamTotalUnder25[$match->providerMatchId] ?? [],
         ), $feed->matches);
 
         return new OddsFeed(

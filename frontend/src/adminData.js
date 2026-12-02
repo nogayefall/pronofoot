@@ -548,9 +548,10 @@ export function plancherSummary(plancher) {
 export const PLANCHER_PLUS_SCAN_LABELS = { depart: 'départ', suivi: 'suivi', pause: 'pause' }
 
 /**
- * Scan Plancher+ du Journal (annexe « Quoi coder v3 », section 5) : T_P (et le nombre de scores à ce total), T_U (et la
- * cote Under lue), N, confiance faible, lecture unique, action, pari et cote ; colonnes de test sans décider (Plancher
- * élargi, répartition des buts restants par les cotes Under).
+ * Scan Plancher+ du Journal (annexe « Quoi coder v5 », section 8) : régime, plafond et sa source (lignes Under, Totaux
+ * d’équipe), T_P et le nombre de scores qui le soutiennent, « but possible », T_U (et la cote Under lue), N, plafonné,
+ * confiance faible, lecture unique, action, pari et cote ; colonnes de test sans décider (Plancher élargi, répartition
+ * des buts restants, ancienne échelle A, hypothèse « 0-0 ≤ 8.00 »). Les lignes plus anciennes (v3) restent lisibles.
  */
 export function plancherPlusSummary(plancher) {
   if (!plancher) return null
@@ -561,20 +562,44 @@ export function plancherPlusSummary(plancher) {
   return {
     title: `Mode Plancher+ · scan ${PLANCHER_PLUS_SCAN_LABELS[plancher.scan] ?? plancher.scan}`,
     moment: [plancher.minute === null || plancher.minute === undefined ? null : `${plancher.minute}'`, plancher.score].filter(Boolean).join(' · '),
-    tp: plancher.tp === null || plancher.tp === undefined ? `T_P absent (aucun score ≤ ${limit})` : `T_P ${plancher.tp} (${plancher.tpCount} score${plancher.tpCount > 1 ? 's' : ''} ≤ ${limit} à ce total)`,
-    tu: (plancher.tu === null || plancher.tu === undefined ? `T_U absent (pas de cote Under ${plancher.underLine})` : `T_U ${plancher.tu} (Under ${plancher.underLine} à ${formatOdds(plancher.underOdds)}, échelle ${plancher.scale})`)
+    regime: plancherPlusRegime(plancher),
+    ceiling: plancherPlusCeiling(plancher),
+    tp: plancher.tp === null || plancher.tp === undefined ? `T_P absent (aucun total soutenu par ${plancher.minScores ?? 2} scores ≤ ${limit})` : `T_P ${plancher.tp} (${plancher.tpCount} score${plancher.tpCount > 1 ? 's' : ''} ≤ ${limit} à ce total)`,
+    possible: plancher.butPossible ? `But possible : ${plancher.possible} buts (un seul score, 50 %, jamais parié)` : null,
+    tu: (plancher.tu === null || plancher.tu === undefined ? `T_U absent (pas de cote Under ${plancher.underLine})` : `T_U ${plancher.tu} (Under ${plancher.underLine} à ${formatOdds(plancher.underOdds)}, ${plancher.scale === 'premier chiffre' ? 'premier chiffre' : `échelle ${plancher.scale}`})`)
       + (plancher.tuIgnored ? ` · ignoré (${plancher.underIgnoredFromGoals} buts ou plus)` : ''),
     n: plancher.n === null || plancher.n === undefined ? 'N absent' : `N = ${plancher.n}${plancher.tuIgnored ? ', T_P seul' : ''}${plancher.reference === null || plancher.reference === undefined ? '' : ` (référence ${plancher.reference})`}`,
-    flags: [plancher.singleReading ? 'Lecture unique' : null, plancher.lowConfidence ? 'Confiance faible' : null].filter(Boolean),
+    flags: [plancher.capped ? 'Plafonné' : null, plancher.singleReading ? 'Lecture unique' : null, plancher.lowConfidence ? 'Confiance faible' : null].filter(Boolean),
     action: plancher.action ?? null,
     bet: proposal ? { label: proposal.type === 'prudent' ? 'Pari prudent' : 'Pari central', text: `${proposal.bet} @${formatOdds(proposal.odds)}`, lowValue: proposal.lowValue === true } : null,
     skipped: plancher.skipped ? `${plancher.skipped.bet} : ${plancher.skipped.reason}` : null,
     tests: [
       plancher.wide ? `Plancher élargi (≤ ${formatOdds(plancher.wide.limit)}) : ${plancher.wide.tp ?? 'absent'}` : null,
       distribution.length ? `Buts de plus selon l’Under : ${distribution.map((row) => `${row.goals} → ${String(row.percent).replace('.', ',')} %`).join(', ')}` : null,
+      plancher.oldScaleA === null || plancher.oldScaleA === undefined ? null : `Ancienne échelle A : ${plancher.oldScaleA}`,
+      plancher.zeroZero ? `0-0 ≤ ${limit} : ${plancher.zeroZero.atMostLimit ? 'oui' : 'non'}${plancher.zeroZero.odds ? ` (${formatOdds(plancher.zeroZero.odds)})` : ''}` : null,
     ].filter(Boolean).join(' · '),
     notified: plancher.notified === true,
   }
+}
+
+function plancherPlusRegime(plancher) {
+  if (!('regime' in plancher)) return null
+  if (!plancher.regime) return `Régime : ${plancher.regimeNote ?? 'non lu'}`
+  const over = plancher.regimeOver25 ? ` (Over 2.5 à ${formatOdds(plancher.regimeOver25)}${plancher.scan === 'depart' ? '' : ', lu au départ'})` : ''
+  return `Régime ${plancher.regime}${over}${plancher.advice ? ` : ${plancher.advice}` : ''}`
+}
+
+function plancherPlusCeiling(plancher) {
+  if (!('ceiling' in plancher) || !('regime' in plancher)) return null
+  const detail = plancher.ceilingDetail
+  const team = detail?.teamControl === 'appliqué'
+    ? `Totaux d’équipe ${detail.teamTotals.home.goals} + ${detail.teamTotals.away.goals} = ${detail.teamCeiling}`
+    : detail?.teamControl ? `Totaux d’équipe ${detail.teamControl}` : null
+  const head = plancher.ceiling === null || plancher.ceiling === undefined
+    ? 'Aucun plafond'
+    : `Plafond ${plancher.ceiling} (${plancher.ceilingSource}${plancher.ceilingFromDeparture ? ', fixé au départ' : ''})`
+  return [head, team].filter(Boolean).join(' · ')
 }
 
 /**
