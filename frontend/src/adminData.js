@@ -494,7 +494,7 @@ export function upcomingMatchesView(matches, { leagueIds = DEFAULT_TRACKED_LEAGU
 export const OPTION_TYPE_LABELS = {
   targeted: 'Ciblée',
   neutral: 'Neutre',
-  over45: 'Over 4.5 (F121-D)',
+  over45: 'Over buts + 0.5 (F121-D)',
   halftime_over05: 'Over 0.5 2e MT (F121-E2)',
   plancher_central: 'Plancher central',
   plancher_prudent: 'Plancher prudent',
@@ -623,6 +623,37 @@ export function apiRequestRows(statistics) {
     total: day.total,
     failures: day.failures,
     detail: Object.entries(day.byType ?? {}).sort(([, left], [, right]) => right - left).map(([type, count]) => `${type} : ${count}`).join(' · '),
+  }))
+}
+
+/**
+ * Bilan du radar F122 (profil v6, section 7) : une ligne par groupe, taux en pourcentage français.
+ */
+export function radarGroupRows(statistics) {
+  return (statistics?.radar?.groups ?? []).map((row) => ({
+    label: row.label,
+    good: row.good,
+    bad: row.bad,
+    rate: row.rate === null || row.rate === undefined ? '—' : `${String(row.rate).replace('.', ',')} %`,
+  }))
+}
+
+/**
+ * Journal du radar F122 : derniers signaux (niveau, baisse, ×n, écart, pression F124, résultat).
+ */
+export function radarSignalRows(statistics) {
+  const number = (value, digits) => (value === null || value === undefined ? 'n.c.' : Number(value).toFixed(digits).replace('.', ','))
+
+  return (statistics?.radar?.signals ?? []).map((signal, index) => ({
+    key: `${signal.at}-${signal.team}-${signal.level}-${index}`,
+    match: `${signal.match} (${signal.score})`,
+    minute: signal.minute === null || signal.minute === undefined ? '—' : `${signal.minute}’`,
+    team: signal.team,
+    level: `${signal.level}${signal.streak > 0 ? ` · ×${signal.streak}` : ''}${signal.role === 'contre_verrou' ? ' · contre-verrou' : signal.role === 'renforce' ? ' · renfort du verrou' : ''}`,
+    drop: `${number(Math.abs(signal.drop), 2)} %`,
+    gap: signal.gap === null || signal.gap === undefined ? 'n.c.' : `${signal.gap > 0 ? '+' : ''}${number(signal.gap, 2)}`,
+    pressure: signal.pressureKnown ? (signal.pressure ? 'de son côté' : 'adverse ou égale') : 'n.c.',
+    result: signal.result,
   }))
 }
 

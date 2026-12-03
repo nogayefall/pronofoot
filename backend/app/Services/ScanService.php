@@ -10,6 +10,7 @@ use App\Models\Alert;
 use App\Models\F162Reading;
 use App\Models\MatchSnapshot;
 use App\Models\OpportunityLog;
+use App\Models\RadarReading;
 use App\Models\RuleProfile;
 use App\Models\TrackedMatch;
 use App\Notifications\AlertMessageFormatter;
@@ -22,6 +23,7 @@ use App\Providers\Data\OddsMatch;
 use App\Providers\Data\ProviderUnavailable;
 use App\Rules\EngineResult;
 use App\Rules\F162Lock;
+use App\Rules\PressureRadar;
 use App\Rules\RuleConfiguration;
 use App\Rules\RuleEngine;
 use App\Rules\RuleInput;
@@ -54,6 +56,15 @@ class ScanService
     /** @var list<string> Matchs (identifiants fournisseur) pour lesquels le flux gardé a demandé les lignes Over/Under. */
     private array $cachedGoalLinesFor = [];
 
+    /** Un match chaud a été vu au classement de ce passage. */
+    private bool $hotMatchSeen = false;
+
+    /**
+     * Radar F122 actif avec un match chaud et sous le plafond journalier de requêtes : cotes relues et passages toutes les
+     * 30 s (au lieu de l’intervalle des cotes), statistiques gardées à leur intervalle (60 s) par match.
+     */
+    private bool $radarFast = false;
+
     public function __construct(
         private readonly FootballProvider $footballProvider,
         private readonly OddsProvider $oddsProvider,
@@ -71,6 +82,8 @@ class ScanService
         $now = CarbonImmutable::now();
         $this->incidents = [];
         $this->goalMatchIds = [];
+        $this->hotMatchSeen = false;
+        $this->radarFast = false;
         Cache::put('pronofoot.scan.last_pass_at', $now->toIso8601String(), $now->addDays(30));
         $settingValues = $this->settings->all();
         $oddsInterval = $this->settings->integer($settingValues, 'scan.odds_interval_seconds');
@@ -140,8 +153,12 @@ class ScanService
         $dueMatches = $this->dueMatches($trackedMatches, $settingValues, $economyMode, $forceRefresh, $now);
         $dueMatchIds = $dueMatches->pluck('id')->all();
         $matchesNotScanned = count($trackedMatches) - count($dueMatches);
-        // Matchs suivis sans statistiques (ligue non couverte) : jamais d’appel de statistiques.
-        $statisticsMatches = $dueMatches->filter(fn (TrackedMatch $trackedMatch): bool => $trackedMatch->statistics_available !== false)->values();
+        $this->radarFast = $this->radarFastMode($settingValues, $now);
+        // Matchs suivis sans statistiques (ligue non couverte) : jamais d’appel de statistiques. Radar à 30 s : statistiques
+        // d’un match demandées au plus une fois par intervalle des statistiques (les dernières, encore fraîches, sont reprises).
+        $statisticsMatches = $dueMatches->filter(fn (TrackedMatch $trackedMatch): bool => $trackedMatch->statistics_available !== false
+            && (! $this->radarFast || $this->statisticsStale($trackedMatch, $statisticsInterval, $now)))->values();
+        $statisticsMatchIds = $statisticsMatches->pluck('id')->all();
         $includeStatistics = $statisticsMatches->isNotEmpty();
         $footballFeed = $this->fetchFootball(
             $scanNumber,
@@ -200,6 +217,9 @@ class ScanService
         $goalCount = $this->detectGoals($trackedMatches, $footballMatches, $now);
         $goalWindowActive = $this->hasRecentGoal($trackedMatches, $now, $goalWindow);
         $effectiveOddsInterval = $goalWindowActive ? $goalInterval : $oddsInterval;
+        if ($this->radarFast) {
+            $effectiveOddsInterval = min($effectiveOddsInterval, $this->radarHotInterval($settingValues));
+        }
         $profile = RuleProfile::query()->where('is_active', true)->first();
         $configuration = $profile === null ? null : $this->ruleConfigurationFactory->make($profile, $settingValues);
         // Plancher et Plancher+ : scans dus à ce relevé (jamais au relevé d’un but). Les lignes Over/Under du total du
@@ -356,7 +376,7 @@ class ScanService
                     $trackedMatch,
                     $footballMatch,
                     $oddsMatch,
-                    $isDue && ! $withoutStatistics,
+                    $isDue && ! $withoutStatistics && in_array($trackedMatch->id, $statisticsMatchIds, true),
                     $statisticsInterval,
                     $vitalityScale,
                     $now,
@@ -471,6 +491,10 @@ class ScanService
                 $snapshot->forceFill(['odds_change_percent' => $this->strongestChange($sideChanges)])->save();
                 // Verrou F162-Bis après un but (annexe v3, section 6), après la règle du premier relevé qui fixe la base.
                 $f162Lock = $this->f162LockReading($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $sideKeys, $settingValues, $now);
+                // F124 (journal seulement) : pression des 10 dernières minutes, à partir des statistiques déjà relevées.
+                $pressure = $withoutStatistics ? null : $this->lastTenMinutesPressure($trackedMatch, $snapshot, $footballMatch->minute);
+                // Radar F122 (profil v6) : lecture et journal de chaque équipe, si le radar est actif (hors mi-temps).
+                $radar = $halftime ? null : $this->radarReading($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $sideKeys, $f162Lock, $pressure, $settingValues, $now);
                 $result = $this->ruleEngine->evaluate(
                     new RuleInput(
                         homeScore: $footballMatch->homeScore,
@@ -486,12 +510,14 @@ class ScanService
                         vitalityUnavailable: $withoutStatistics,
                         f162Lock: $f162Lock,
                         redCards: $footballMatch->redCards,
+                        radar: $radar,
+                        pressure: $pressure,
                     ),
                     $configuration,
                 );
-                if ($configuration->targetedRequiresGapAndConfidence) {
-                    $result = $this->keepNeutralOnlyWithOdds($trackedMatch, $result);
-                }
+                // Paris Over (neutre, F121-D) : seulement avec la cote de la ligne exacte, jamais une ligne déjà acquise ou
+                // déjà posée sur ce match.
+                $result = $this->keepOverOptionsWithOdds($trackedMatch, $result, $footballMatch->homeScore + $footballMatch->awayScore, $configuration->targetedRequiresGapAndConfidence);
 
                 $alertsCreated += $this->recordDecision($trackedMatch, $snapshot, $profile, $result, $footballMatch, $now);
             } catch (Throwable $exception) {
@@ -601,6 +627,10 @@ class ScanService
             $this->recordNoScanTransition($trackedMatch, $snapshot, $heat === 'none', $noScanGap, $now);
             if ($this->inPostGoalWindow($trackedMatch, $goalWindow, $now)) {
                 return true;
+            }
+
+            if ($heat === 'hot') {
+                $this->hotMatchSeen = true;
             }
 
             if ($heat === 'none' || ($economyMode && $heat !== 'hot')) {
@@ -1065,6 +1095,12 @@ class ScanService
                 $before = $earlier->statistics[$side][$key] ?? null;
                 $pressure[$side][$key] = is_numeric($after) && is_numeric($before) ? max(0, (int) $after - (int) $before) : null;
             }
+            // F124 : possession sur la fenêtre, déduite des possessions cumulées depuis le coup d’envoi (minute × %).
+            $after = $now[$side]['possession'] ?? null;
+            $before = $earlier->statistics[$side]['possession'] ?? null;
+            $pressure[$side]['possession'] = is_numeric($after) && is_numeric($before) && $minute > (int) $earlier->minute
+                ? round(min(100, max(0, ((float) $after * $minute - (float) $before * (int) $earlier->minute) / ($minute - (int) $earlier->minute))), 1)
+                : null;
         }
 
         return $pressure;
@@ -1076,28 +1112,59 @@ class ScanService
     }
 
     /**
-     * Annexe v3, section 8 : le pari neutre n’est proposé que si sa cote existe (demandée au moment de l’alerte, réponse
-     * gardée 60 s). Sans pari ciblé ni neutre avec cote : abstention, motif au Journal. Les alertes de match (F121-D,
-     * F121-E2) n’ont pas d’option neutre et ne sont pas concernées.
+     * Paris Over d’une alerte (option neutre « buts marqués + 0.5 », pari de F121-D) : proposés seulement si la cote de la
+     * ligne exacte existe (demandée au moment de l’alerte, réponse gardée 60 s ; pour le neutre, quand la section 8 est
+     * active, comme avant), jamais pour une ligne déjà acquise
+     * (ligne sous le nombre de buts) ni déjà posée sur ce match (alerte ou Plancher précédents). Sans autre pari :
+     * abstention, motif au Journal. F121-E2 (Over 0.5 2e mi-temps) n’est pas concerné.
      */
-    private function keepNeutralOnlyWithOdds(TrackedMatch $trackedMatch, EngineResult $result): EngineResult
+    private function keepOverOptionsWithOdds(TrackedMatch $trackedMatch, EngineResult $result, int $goals, bool $neutralNeedsOdds): EngineResult
     {
-        $neutral = collect($result->options)->first(fn (array $option): bool => ($option['type'] ?? null) === 'neutral');
-        if (! $result->shouldAlert || $neutral === null) {
+        $isOver = fn (array $option): bool => in_array($option['type'] ?? null, ['neutral', 'over45'], true);
+        if (! $result->shouldAlert || ! collect($result->options)->contains($isOver)) {
             return $result;
         }
 
-        $result = $this->withNeutralOptionOdds($trackedMatch, $result);
-        $options = array_values(array_filter($result->options, fn (array $option): bool => ($option['type'] ?? null) !== 'neutral' || is_numeric($option['odds'] ?? null)));
-        if (count($options) === count($result->options)) {
+        $posted = $this->goalFloor->postedLines($trackedMatch, [...GoalFloorScanService::POSTED_TYPES, 'plancher_plus_central', 'plancher_plus_prudent']);
+        $lineValue = fn (array $option): ?float => preg_match('/(\d+(?:\.\d+)?)/', (string) ($option['line'] ?? ''), $match) ? (float) $match[1] : null;
+        $blocked = function (array $option) use ($lineValue, $goals, $posted): ?string {
+            $value = $lineValue($option);
+
+            return match (true) {
+                $value === null || $value < $goals => 'ligne déjà acquise',
+                in_array($value, $posted, true) => 'ligne déjà posée sur ce match',
+                default => null,
+            };
+        };
+        // Cote demandée seulement pour une ligne ni acquise ni déjà posée.
+        if (collect($result->options)->contains(fn (array $option): bool => $isOver($option) && $blocked($option) === null)) {
+            $result = $this->withNeutralOptionOdds($trackedMatch, $result);
+        }
+        $dropped = [];
+        $options = [];
+        foreach ($result->options as $option) {
+            if (! $isOver($option)) {
+                $options[] = $option;
+
+                continue;
+            }
+
+            $line = (string) ($option['line'] ?? 'Over');
+            $why = $blocked($option) ?? (! is_numeric($option['odds'] ?? null) && (($option['type'] ?? null) === 'over45' || $neutralNeedsOdds) ? 'cote absente' : null);
+            if ($why === null) {
+                $options[] = $option;
+            } else {
+                $dropped[] = (($option['type'] ?? null) === 'over45' ? 'Pari F121-D ' : 'Pari neutre ').$line.' non affiché : '.$why.'.';
+            }
+        }
+        if ($dropped === []) {
             return $result;
         }
 
-        $line = (string) ($neutral['line'] ?? 'Over');
         $alert = $options !== [];
         $reason = $alert
-            ? $result->reason.' Pari neutre '.$line.' non affiché : cote absente.'
-            : 'Abstention : aucun pari à proposer, pari neutre '.$line.' sans cote. '.$result->reason;
+            ? $result->reason.' '.implode(' ', $dropped)
+            : 'Abstention : aucun pari à proposer. '.implode(' ', $dropped).' '.$result->reason;
 
         return new EngineResult(
             $alert,
@@ -1124,7 +1191,7 @@ class ScanService
     {
         $index = null;
         foreach ($result->options as $position => $option) {
-            if (($option['type'] ?? null) === 'neutral' && ($option['odds'] ?? null) === null) {
+            if (in_array($option['type'] ?? null, ['neutral', 'over45'], true) && ($option['odds'] ?? null) === null) {
                 $index = $position;
             }
         }
@@ -1394,13 +1461,122 @@ class ScanService
         $now ??= CarbonImmutable::now();
         $goalWindow = $this->settings->integer($settings, 'scan.goal_window_seconds');
 
-        return $this->hasRecentGoal(
+        $interval = $this->hasRecentGoal(
             TrackedMatch::query()->where('is_active', true)->get(),
             $now,
             $goalWindow,
         )
             ? $this->settings->integer($settings, 'scan.goal_interval_seconds')
             : $this->settings->integer($settings, 'scan.odds_interval_seconds');
+
+        return $this->radarFast ? min($interval, $this->radarHotInterval($settings)) : $interval;
+    }
+
+    /**
+     * Radar F122 à 30 s : radar actif, un match chaud suivi, et requêtes API du jour sous le plafond (80 % du quota
+     * journalier connu, sinon 6 000) ; au-delà, retour à l’intervalle normal des cotes.
+     *
+     * @param  array<string, int|float|bool|array|string|null>  $settings
+     */
+    private function radarFastMode(array $settings, CarbonImmutable $now): bool
+    {
+        if (($settings['radar.enabled'] ?? false) !== true || ! $this->hotMatchSeen) {
+            return false;
+        }
+
+        $limit = Cache::get('pronofoot.provider_status', [])['football']['requestsLimit'] ?? null;
+        $cap = is_int($limit) && $limit > 0 ? (int) floor($limit * 0.8) : 6000;
+        $today = (int) DB::table('api_request_counts')->where('day', $now->utc()->toDateString())->sum('requests');
+
+        return $today < $cap;
+    }
+
+    /**
+     * @param  array<string, int|float|bool|array|string|null>  $settings
+     */
+    private function radarHotInterval(array $settings): int
+    {
+        return max(10, is_int($settings['radar.hot_odds_interval_seconds'] ?? null) ? $settings['radar.hot_odds_interval_seconds'] : 30);
+    }
+
+    private function statisticsStale(TrackedMatch $trackedMatch, int $statisticsInterval, CarbonImmutable $now): bool
+    {
+        $capturedAt = $trackedMatch->snapshots()->latest('captured_at')->latest('id')->value('statistics_captured_at');
+
+        return $capturedAt === null || CarbonImmutable::parse($capturedAt)->addSeconds($statisticsInterval)->lessThanOrEqualTo($now->addSeconds(5));
+    }
+
+    /**
+     * Radar F122 (profil v6, section 4) : lecture de la cote « prochain but » de chaque équipe, rôle après un verrou
+     * F162-Bis, et une ligne au journal du radar par équipe (avec la pression F124 des 10 dernières minutes). Aucune
+     * requête : cotes de score exact (bet 23) et statistiques déjà relevées. Null si le radar est inactif.
+     *
+     * @param  array<string, string>  $sideKeys
+     * @param  array<string, mixed>|null  $f162Lock
+     * @param  array<string, mixed>|null  $pressure
+     * @param  array<string, int|float|bool|array|string|null>  $settings
+     * @return array{home: array<string, mixed>|null, away: array<string, mixed>|null, pressureSide: string|null}|null
+     */
+    private function radarReading(TrackedMatch $trackedMatch, MatchSnapshot $snapshot, FootballMatch $footballMatch, OddsMatch $oddsMatch, array $sideKeys, ?array $f162Lock, ?array $pressure, array $settings, CarbonImmutable $now): ?array
+    {
+        if (($settings['radar.enabled'] ?? false) !== true || $footballMatch->minute === null) {
+            return null;
+        }
+
+        $number = fn (string $key, float $default): float => is_numeric($settings[$key] ?? null) ? (float) $settings[$key] : $default;
+        $radar = new PressureRadar(
+            is_int($settings['radar.window_minutes'] ?? null) ? $settings['radar.window_minutes'] : 20,
+            $number('radar.high_percent', 5.0),
+            $number('radar.critical_percent', 10.0),
+            $number('radar.very_strong_percent', 30.0),
+            $number('radar.step_percent', 1.0),
+        );
+        $score = $footballMatch->homeScore.'-'.$footballMatch->awayScore;
+        // État gardé par score : un but manqué par la détection remet aussi le radar à zéro.
+        $state = is_array($trackedMatch->radar_state) && ($trackedMatch->radar_state['score'] ?? null) === $score ? $trackedMatch->radar_state : ['score' => $score];
+        $current = $this->positiveOdds($oddsMatch->exactScoreOdds[$score] ?? null);
+        $readings = ['home' => null, 'away' => null];
+        foreach ($sideKeys as $side => $scoreKey) {
+            $odds = $this->positiveOdds($oddsMatch->exactScoreOdds[$scoreKey] ?? null);
+            if ($odds === null) {
+                continue;
+            }
+
+            $read = $radar->read(is_array($state[$side] ?? null) ? $state[$side] : null, $footballMatch->minute, $odds);
+            $state[$side] = $read['state'];
+            $readings[$side] = [...$read['reading'], 'gap' => $current === null ? null : round($odds - $current, 3)];
+        }
+
+        $pressureSide = PressureRadar::pressureSide($pressure);
+        $roles = PressureRadar::roles(is_string($f162Lock['locked'] ?? null) ? $f162Lock['locked'] : null, $readings, $pressureSide);
+        foreach ($readings as $side => $reading) {
+            if ($reading === null) {
+                continue;
+            }
+
+            $readings[$side]['role'] = $roles[$side];
+            RadarReading::query()->create([
+                'tracked_match_id' => $trackedMatch->id,
+                'match_snapshot_id' => $snapshot->id,
+                'side' => $side,
+                'minute' => $footballMatch->minute,
+                'home_score' => $footballMatch->homeScore,
+                'away_score' => $footballMatch->awayScore,
+                'odds' => $reading['odds'],
+                'reference' => $reading['reference'],
+                'drop_percent' => $reading['drop'],
+                'step_percent' => $reading['step'],
+                'level' => $reading['level'],
+                'streak' => $reading['streak'],
+                'gap' => $reading['gap'],
+                'role' => $roles[$side],
+                'pressure' => $pressure,
+                'captured_at' => $now,
+            ]);
+        }
+        $trackedMatch->forceFill(['radar_state' => $state])->save();
+
+        return [...$readings, 'pressureSide' => $pressureSide];
     }
 
     /**
@@ -1506,6 +1682,8 @@ class ScanService
                 'post_goal_reference_odds' => null,
                 'post_goal_references' => null,
                 'f162_lock' => null,
+                // Radar F122 : remise à zéro à chaque but (F157), la première cote après la réouverture devient la référence.
+                'radar_state' => null,
             ])->save();
             $this->goalMatchIds[] = $trackedMatch->id;
             $this->recordF162Goal($trackedMatch, $previous, $footballMatch, $now);
@@ -1805,6 +1983,13 @@ class ScanService
             }
         }
 
+        // F121-D : Over (buts marqués + 0.5) avec sa cote ; ancien libellé fixe « Over 4.5 » si l’option manque.
+        foreach ($result->options as $option) {
+            if (($option['type'] ?? null) === 'over45') {
+                $rows[] = ['type' => 'over45', 'label' => (string) ($option['label'] ?? 'Over (F121-D)'), 'line' => $option['line'] ?? null, 'odds' => $option['odds'] ?? null];
+            }
+        }
+
         if ($rows === [] && $result->decisiveRule === 'F121-D') {
             $rows[] = ['type' => 'over45', 'label' => 'Over 4.5 buts (F121-D)', 'line' => 'Over 4.5'];
         } elseif ($rows === [] && $result->decisiveRule === 'F121-E2') {
@@ -1848,6 +2033,10 @@ class ScanService
                 if (is_numeric($details[$field] ?? null)) {
                     $oddsLines["Cote {$score}"] = (float) $details[$field];
                 }
+            }
+            $over = collect($result->options)->first(fn (array $option): bool => ($option['type'] ?? null) === 'over45' && is_numeric($option['odds'] ?? null));
+            if ($over !== null) {
+                $oddsLines['Cote '.$over['line']] = (float) $over['odds'];
             }
         }
         $gap = $result->filters['gap']->details['selectedGap'] ?? null;

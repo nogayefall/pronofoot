@@ -71,7 +71,8 @@ class AnnexSituationsTest extends TestCase
             '10 Zagreb – NEC, 73e' => [
                 ['score' => [2, 3], 'odds' => ['2-3' => 2.448, '3-3' => 3.25, '2-4' => 7.00], 'suggested' => [3.25, 3.40],
                     'stats' => [[12, 10, 6, 5, 50, 50, 8, 5]], 'vitality' => 90.0],
-                ['alert' => true, 'rule' => 'F121-D', 'level' => 'Neutre', 'action' => 'Over 4.5 buts'],
+                // 2-3 (5 buts) : « Over 4.5 » serait déjà acquis ; correction du 3 décembre 2026, buts marqués + 0.5.
+                ['alert' => true, 'rule' => 'F121-D', 'level' => 'Neutre', 'action' => 'Over 5.5 buts'],
             ],
         ];
     }

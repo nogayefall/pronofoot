@@ -75,6 +75,18 @@ final class RuleEngine
                     ? new RuleResult('F162-Bis', RuleVerdict::NoSignal, reason: 'Évaluée dans l’ordre de décision (tendance de chaque équipe).')
                     : $this->undefinedRule->evaluate($ruleId));
             }
+            // Journal F121-K (profil v6) : écart croisé et décision, à chaque évaluation.
+            if ($configuration->crossGapTrapEnabled) {
+                $rules['F121-K'] = $this->crossGapTrapResult($input, $configuration);
+            }
+            // Journal F124 (indice de pression, non activé) : tirs, cadrés, corners et possession des 10 dernières minutes.
+            if ($input->pressure !== null) {
+                $rules['F124'] = new RuleResult('F124', RuleVerdict::NoSignal, reason: 'Journal seulement : pression des 10 dernières minutes.', details: $input->pressure);
+            }
+            // Journal F122 : lecture du radar de chaque équipe (niveau, baisse, ×n, rôle).
+            if ($input->radar !== null) {
+                $rules['F122'] = new RuleResult('F122', RuleVerdict::NoSignal, reason: $configuration->radarAlerts ? null : 'Radar en journal seulement (n’agit pas sur les alertes).', details: $input->radar);
+            }
             $filters = [
                 'gap' => $this->gapFilter->evaluate($input, $configuration, $designation),
                 'trend' => $this->trendFilter->evaluate($focus !== null ? $focus->change : $input->oddsChangePercent, $configuration),
@@ -144,9 +156,10 @@ final class RuleEngine
                     return $abstain($step, 'Match à la mi-temps sans signal F121-E2 : '.$f121E2->reason);
 
                 case 'minutes_remaining':
+                    // Décision du client (3 décembre 2026) : 5 minutes, abstention à partir de 85' (inclus).
                     if ($input->minute !== null
-                        && RuleConfiguration::REGULATION_MINUTES - $input->minute < $configuration->minimumMinutesRemaining) {
-                        return $abstain($step, "Il reste moins de {$configuration->minimumMinutesRemaining} minutes de jeu : abstention (règle facultative, à confirmer).");
+                        && RuleConfiguration::REGULATION_MINUTES - $input->minute <= $configuration->minimumMinutesRemaining) {
+                        return $abstain($step, "Il reste {$configuration->minimumMinutesRemaining} minutes de jeu ou moins (à partir de ".(RuleConfiguration::REGULATION_MINUTES - $configuration->minimumMinutesRemaining)."') : abstention.");
                     }
 
                     $continue($step);
@@ -155,7 +168,20 @@ final class RuleEngine
 
                 case 'F121-D':
                     if ($configuration->isActive('F121-D') && $f121D->verdict === RuleVerdict::Candidate) {
-                        return $this->commonAlert($step, 'F121-D', 'Neutre', $f121D->suggestedAction, 'Match ouvert : cotes des scores suivants sous le seuil configuré.', $steps, $finish);
+                        // Pari Over (buts marqués + 0.5), jamais une ligne déjà acquise ; le scan ne garde l’alerte que si la
+                        // cote de cette ligne existe.
+                        $line = F121D::line($input->homeScore, $input->awayScore);
+                        $odds = $input->overLineOdds[$line] ?? null;
+                        $option = [
+                            'type' => 'over45',
+                            'label' => "Over {$line} buts (F121-D)",
+                            'line' => "Over {$line}",
+                            'action' => $f121D->suggestedAction,
+                            'odds' => is_numeric($odds) && (float) $odds > 0 ? (float) $odds : null,
+                            'origin' => 'open_match',
+                        ];
+
+                        return $this->commonAlert($step, 'F121-D', 'Neutre', $f121D->suggestedAction, "Match ouvert : cotes des scores suivants sous le seuil configuré. Pari Over {$line} (buts marqués + 0.5), ".(is_float($option['odds']) ? 'cote '.number_format($option['odds'], 2, '.', '') : 'cote non disponible').'.', $steps, $finish, [$option]);
                     }
 
                     $continue($step, $f121D->reason);
@@ -353,14 +379,21 @@ final class RuleEngine
 
     private function targetedWithheld(SideOutcome $winner, RuleConfiguration $configuration, ?float $confidence, RuleInput $input): ?string
     {
-        // Carton rouge : toujours appliqué, même sans la règle de la section 8.
+        // Carton rouge : toujours appliqué, même sans la règle de la section 8. F121-K (fausse favori) aussi.
         $red = (int) ($input->redCards[$winner->side] ?? 0);
+        $reasons = $red > 0 ? ['l’équipe a reçu un carton rouge'] : [];
+        $trap = $this->crossGapTrapResult($input, $configuration);
+        if ($configuration->crossGapTrapEnabled && $trap->verdict === RuleVerdict::Abstain && $trap->details !== []) {
+            $reasons[] = (string) $trap->reason;
+        }
         if (! $configuration->targetedRequiresGapAndConfidence) {
-            return $red > 0 ? 'l’équipe a reçu un carton rouge' : null;
+            return $reasons === [] ? null : implode(' et ', $reasons);
         }
 
-        $reasons = $red > 0 ? ['l’équipe a reçu un carton rouge'] : [];
-        if ($winner->gap === null || $winner->gap > $configuration->abstentionGapThreshold) {
+        // F122 (profil v6) : pari ciblé avec un écart supérieur à 0.50 autorisé seulement si le radar de l’équipe est
+        // « très forte » ou en « baisse continue ×2 » ; le seuil du pari ciblé (30 %) s’applique toujours.
+        $radar = $configuration->radarAlerts ? ($input->radar[$winner->side] ?? null) : null;
+        if ($winner->gap === null || ($winner->gap > $configuration->abstentionGapThreshold && ! PressureRadar::allowsWideGap($radar))) {
             $reasons[] = 'écart '.($winner->gap === null ? 'non calculable' : SideOutcome::signed($winner->gap, 2)).' supérieur à '.number_format($configuration->abstentionGapThreshold, 2, '.', '').' (F121-G)';
         }
         if ($confidence === null || $confidence < $configuration->targetedMinimumConfidence) {
@@ -418,6 +451,35 @@ final class RuleEngine
         }
 
         return 'n.c.';
+    }
+
+    /**
+     * F121-K (fausse favori, profil v6) : écart croisé = |cote prochain but domicile − cote prochain but extérieur| ;
+     * sous le seuil (1.00), piège : pas de pari ciblé, le neutre reste proposé. Pari inversé non activé.
+     */
+    private function crossGapTrapResult(RuleInput $input, RuleConfiguration $configuration): RuleResult
+    {
+        $odds = fn (string $key): ?float => is_numeric($input->exactScoreOdds[$key] ?? null) && (float) $input->exactScoreOdds[$key] > 0
+            ? (float) $input->exactScoreOdds[$key]
+            : null;
+        $home = $odds(($input->homeScore + 1).'-'.$input->awayScore);
+        $away = $odds($input->homeScore.'-'.($input->awayScore + 1));
+        if ($home === null || $away === null) {
+            return new RuleResult('F121-K', RuleVerdict::NoSignal, reason: 'Écart croisé non calculable (cote d’un prochain but absente).');
+        }
+
+        $crossGap = round(abs($home - $away), 6);
+        $format = fn (float $value): string => number_format($value, 2, '.', '');
+        $trap = $crossGap < $configuration->crossGapTrapMinimum;
+
+        return new RuleResult(
+            'F121-K',
+            $trap ? RuleVerdict::Abstain : RuleVerdict::NoSignal,
+            reason: $trap
+                ? "écart croisé {$format($crossGap)} inférieur à {$format($configuration->crossGapTrapMinimum)} : fausse favori (F121-K)"
+                : "Écart croisé {$format($crossGap)} : pas de piège F121-K.",
+            details: ['crossGap' => $crossGap, 'minimum' => $configuration->crossGapTrapMinimum, 'homeNextOdds' => $home, 'awayNextOdds' => $away, 'trap' => $trap],
+        );
     }
 
     /**

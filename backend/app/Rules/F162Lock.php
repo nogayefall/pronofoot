@@ -64,7 +64,8 @@ final class F162Lock
 
         $other = $locked === SideOutcome::HOME ? SideOutcome::AWAY : SideOutcome::HOME;
         $current = self::odds($odds[$locked] ?? null);
-        if ($drop($locked) && $current !== null && ($low === null || $current < $low)) {
+        // Même fonction que la « baisse continue » du radar F122 (profil v6) : cote strictement plus basse que la dernière.
+        if ($drop($locked) && $current !== null && ($low === null || DropStreak::continues($low, $current))) {
             $confirmations++;
 
             return self::result($locked, $confirmations, $current, self::CONFIRMATION, $locked, 'confirmation ×'.($confirmations + 1)." : {$name($locked)} ({$percent($locked)})");

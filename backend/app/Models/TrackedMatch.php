@@ -31,6 +31,7 @@ class TrackedMatch extends Model
         'f162_lock',
         'plancher_plus',
         'scan_attempts',
+        'radar_state',
     ];
 
     protected function casts(): array
@@ -49,6 +50,7 @@ class TrackedMatch extends Model
             'f162_lock' => 'array',
             'plancher_plus' => 'array',
             'scan_attempts' => 'array',
+            'radar_state' => 'array',
             'statistics_available' => 'boolean',
         ];
     }

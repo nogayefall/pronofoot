@@ -36,7 +36,7 @@ final class SettingsController extends Controller
         'rules.open_match_min_goals' => '4',
         'rules.abstention_gap_threshold' => '0.50',
         'rules.minutes_remaining_enabled' => '0',
-        'rules.minutes_remaining_min' => '10',
+        'rules.minutes_remaining_min' => '5',
         'alerts.level_negative_gap' => 'Critique',
         'alerts.level_positive_gap' => 'Haute',
         'rules.decision_pipeline' => '["F121-E2","F121-D","vitality","trend_drop","trend_rise","gap_negative","gap_too_high","gap_small"]',
@@ -96,6 +96,16 @@ final class SettingsController extends Controller
         'plancher_plus.ceiling_validated_percent' => '80',
         'plancher_plus.team_totals_enabled' => '1',
         'plancher_plus.team_total_scale' => '[1.4,1.6,2]',
+        'rules.f121k_enabled' => '1',
+        'rules.f121k_cross_gap_min' => '1.00',
+        'radar.enabled' => '0',
+        'radar.alerts_enabled' => '0',
+        'radar.window_minutes' => '20',
+        'radar.high_percent' => '5',
+        'radar.critical_percent' => '10',
+        'radar.very_strong_percent' => '30',
+        'radar.step_percent' => '1',
+        'radar.hot_odds_interval_seconds' => '30',
     ];
 
     public function index(): JsonResponse
@@ -234,7 +244,7 @@ final class SettingsController extends Controller
         }
 
         $number = (float) $value;
-        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence', 'plancher_plus.ceiling_validated_percent'], true)
+        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence', 'plancher_plus.ceiling_validated_percent', 'radar.high_percent', 'radar.critical_percent', 'radar.very_strong_percent', 'radar.step_percent'], true)
             && $number > 100) {
             throw new InvalidArgumentException('La valeur ne peut pas dépasser 100.');
         }

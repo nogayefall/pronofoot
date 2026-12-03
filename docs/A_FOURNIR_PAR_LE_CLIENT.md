@@ -24,6 +24,13 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
   - T_P prend le total le plus haut des scores ≤ 8.00 : à la pause du 30 novembre, le pari central demandait souvent 2 buts de plus, à une cote de 1.80 à 1.90 (environ une chance sur deux). Est-ce bien le « plancher » voulu ?
   - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
 
+- **Profil V11.9 v6 (3 décembre 2026)** :
+  - Radar F122 : activer ? Coût estimé +1 300 requêtes par jour (10 matchs) à +2 300 (18 matchs), plafond à 80 % du quota. Économie possible : aux passages de 30 s, lire le score et la minute dans la réponse des cotes au lieu de la liste des matchs en direct (environ la moitié du surcoût).
+  - Radar : faut-il le laisser agir sur les alertes tout de suite, ou d’abord 30 à 50 signaux au journal (recommandation du document) ? Radar Flash (20 % en 30 s) : à confirmer.
+  - « Pression de son côté » : définition provisoire (plus de tirs + corners sur 10 minutes). Numéro de l’indice de pression (F124 est pris). Visibilité pour les abonnés Pro.
+  - F121-D : 25 alertes passées étaient posées à 5 buts ou plus et comptées gagnées d’avance (Over 4.5 déjà acquis) : les statistiques F121-D d’avant le 3 décembre sont trop flatteuses.
+  - Noms réels des matchs A et B de F121-K.
+
 - **Ordre de décision** : le complément 2 donne les données complètes des 10 situations (toutes passent) et un pseudo-code. L’ordre appliqué s’en écarte sur neuf points (F121-E2 en premier, F121-D avant les écarts, étape « hausse », équipe désignée, tendance non calculable…) : voir le tableau de [`DECISIONS_ANNEXE_PHASE1.md`](./DECISIONS_ANNEXE_PHASE1.md). À confirmer.
 - **Section 8 (annexe v3)** : la cote du pari neutre n’était connue que pour 82 alertes sur 417 ; avec « neutre seulement si sa cote existe », 284 alertes deviennent des abstentions. Faut-il afficher le neutre sans cote ?
 - **Score de confiance** : sur 492 alertes, le pari ciblé gagne entre 45 et 52 % dans toutes les tranches ; le seuil de 30 % du pari ciblé ne le rend donc pas plus sûr. Le pari neutre passe de 70 % (sous 20 %) à 89 % (30 % et plus).

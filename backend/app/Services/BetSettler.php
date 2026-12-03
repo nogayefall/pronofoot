@@ -66,7 +66,8 @@ final class BetSettler
             $outcomes[] = match ($option['type']) {
                 'targeted' => $this->targeted((string) ($option['side'] ?? ''), $base, $withinValidity, $goalOrder, $needsEvents),
                 'neutral' => $this->overLine($option['line'] ?? 'Over '.($base['home'] + $base['away'] + 0.5), $base, $withinValidity),
-                'over45' => $this->finalTotal($base, $counted) >= 5 ? 'won' : 'lost',
+                // F121-D : ligne Over (buts + 0.5) depuis le 3 décembre 2026 ; anciennes options sans ligne = Over 4.5.
+                'over45' => $this->overLine($option['line'] ?? 'Over 4.5', $base, $counted),
                 'halftime_over05' => $this->halftimeGoal($base, $regulation),
                 'plancher_central', 'plancher_prudent', 'plancher_plus_central', 'plancher_plus_prudent' => $this->overLine($option['line'] ?? null, $base, $counted),
                 default => null,

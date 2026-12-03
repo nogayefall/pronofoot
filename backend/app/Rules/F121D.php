@@ -4,11 +4,21 @@ namespace App\Rules;
 
 /**
  * F121-D (match ouvert) : score « élevé » (au moins N buts au total, 4 confirmé par le client) et cotes des deux scores
- * suivants inférieures ou égales au seuil (8.00 inclus) : pari neutre Over 4.5.
+ * suivants inférieures ou égales au seuil (8.00 inclus) : pari neutre Over (buts marqués + 0.5).
+ * Avant le 3 décembre 2026, le pari était toujours « Over 4.5 », déjà acquis dès 5 buts (3-2, 4-2…) : corrigé, la ligne
+ * suit le score comme le pari neutre de F121-X (profil v6).
  */
 final class F121D
 {
-    public const ACTION = 'Over 4.5 buts';
+    public static function line(int $homeScore, int $awayScore): string
+    {
+        return number_format($homeScore + $awayScore + 0.5, 1, '.', '');
+    }
+
+    public static function action(int $homeScore, int $awayScore): string
+    {
+        return 'Over '.self::line($homeScore, $awayScore).' buts';
+    }
 
     public function evaluate(RuleInput $input, RuleConfiguration $configuration): RuleResult
     {
@@ -38,7 +48,7 @@ final class F121D
         return new RuleResult(
             ruleId: 'F121-D',
             verdict: $isCandidate ? RuleVerdict::Candidate : RuleVerdict::NoSignal,
-            suggestedAction: $isCandidate ? self::ACTION : null,
+            suggestedAction: $isCandidate ? self::action($input->homeScore, $input->awayScore) : null,
             reason: $isCandidate ? null : 'Une cote des scores suivants dépasse le seuil configuré.',
             details: [
                 'totalGoals' => $totalGoals,

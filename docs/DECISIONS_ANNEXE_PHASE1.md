@@ -85,6 +85,39 @@ Autres points à confirmer :
 - **Tendance après un but** : voir la section « Gestion des cotes après un but (complément 4) ». La baisse mécanique de −26 % constatée en réel (2-0 de 9.60 avant le but à 7.10 après) ne compte plus : seules les cotes prises après le but servent.
 - **Journal « pas de scan » (à confirmer)** : une seule ligne quand un match passe en « pas de scan » (écart supérieur à 2.00), et une autre quand il en sort ; rien entre les deux.
 
+## Formules du profil V11.9 v6 (3 décembre 2026)
+
+Source : `PRONOFOOT_Formules_profil_V11-9_v6.pdf`. Décisions du client : seuils du pari neutre et du pari ciblé inchangés (20 % / 30 %, la section 1 « 55 % » n’est pas appliquée) ; « minutes restantes » passe de 10 à 5 minutes.
+
+**Minutes restantes** (`rules.minutes_remaining_min` = 5, activée en production depuis le 20 novembre) : abstention dès qu’il reste 5 minutes ou moins sur 90, donc à partir de 85’ (inclus). Avant : moins de 10 minutes, donc à partir de 81’.
+
+**F121-D corrigée (pari neutre Over buts + 0.5).** Cas du client : après un Over 4.5 gagné à 3-2, l’alerte suivante à 4-2 proposait encore « Over 4.5 ». La règle en cause est **F121-D** (match ouvert), pas l’option neutre : son pari était une constante « Over 4.5 », donc déjà acquis dès 5 buts. En production, 25 alertes F121-D sur 68 (du 20 novembre au 2 décembre) ont été posées à 5 buts ou plus et comptées « gagnées » d’avance. Désormais :
+
+- F121-D propose Over (buts marqués + 0.5), comme l’option neutre (F121-X) ;
+- un pari Over (F121-D ou neutre) n’est jamais proposé pour une ligne déjà acquise, ni pour une ligne déjà posée sur ce match (alerte, Plancher ou Plancher+ précédents) ; la cote n’est pas demandée dans ce cas ;
+- sans cote pour la ligne exacte, pas de pari F121-D (et pas d’alerte F121-D) ; pour le neutre, la règle de la section 8 reste : non affiché sans cote ;
+- l’option F121-D garde son type `over45` (historique), avec la vraie ligne ; elle est notée sur le total final, comme avant (anciennes options sans ligne : Over 4.5).
+
+L’API donne la ligne : au relevé du 3 décembre (19 h 44 UTC), les 16 matchs en direct du marché Over/Under (paris 36 et 25 réunis) avaient la ligne « buts + 0.5 », dont les 4 matchs à 5 buts ou plus (5.5, et 6.5 pour deux d’entre eux). Sur une capture plus ancienne du seul pari 36, il manquait parfois.
+
+**F121-K, fausse favori** (`rules.f121k_enabled`, activé ; `rules.f121k_cross_gap_min` = 1.00) : écart croisé = |cote prochain but domicile − cote prochain but extérieur|. Sous 1.00 : piège, le pari ciblé est retiré et le neutre reste proposé (s’il a sa cote). Pari inversé non activé. L’écart croisé et la décision sont inscrits au Journal (règle « F121-K ») à chaque évaluation. Exemples du document en tests (match A 0.75 → neutre Over 0.5 ; match B 7.00 → E1 critique domicile).
+
+**F122, radar de baisse** (`radar.enabled` et `radar.alerts_enabled`, **désactivés** : coût à valider par le client). Traduction du code testé `radar.py` :
+
+- référence = cote « prochain but » la plus haute des 20 dernières minutes (`radar.window_minutes`, à tester), lecture courante non comprise ; remise à zéro à chaque but (la première cote après la réouverture devient la référence) ;
+- niveaux : surveillance (< 5 %), alerte haute (5 % inclus à 10 %), alerte critique (plus de 10 %), très forte (30 % ou plus) ;
+- baisse continue ×n : n lectures de suite qui baissent chacune d’au moins 1 % sur la précédente. **Une seule fonction** (`DropStreak`) sert à la confirmation ×n du verrou F162-Bis et à la baisse continue du radar ;
+- quand le radar agit sur les alertes : signal F122 dès l’alerte haute (sans verrou) ; après un verrou F162-Bis, l’équipe verrouillée qui continue de baisser renforce l’alerte, et l’adversaire qui baisse de 30 % ou plus, ou continue de baisser (×2) avec la pression de son côté, devient un contre-verrou (l’alerte le désigne, l’équipe verrouillée n’est plus désignée) ;
+- pari ciblé avec un écart supérieur à 0.50 : autorisé seulement si le radar de l’équipe est « très forte » ou en « baisse continue ×2 », et le seuil du pari ciblé (30 %) s’applique toujours ;
+- « pression de son côté » (définition provisoire, reprise du bilan F162-Bis) : plus de tirs + corners que l’adversaire sur les 10 dernières minutes ;
+- Radar Flash (20 % en 30 secondes) : non codé, à confirmer.
+
+Coût du radar (aucun nouveau marché : il lit la cote de score exact déjà relevée) : le seul coût vient de la cadence. Avec le radar actif et un match chaud suivi, les passages et la relecture des cotes se font toutes les 30 s (`radar.hot_odds_interval_seconds`) au lieu de 80 s ; les statistiques restent à une requête par minute et par match au plus. Estimation à partir du 2 décembre (10 matchs, 2 060 requêtes) : environ +1 300 requêtes par jour, soit 3 400 à 3 600 sur 7 500 ; pour 18 matchs, environ +2 300, soit près de 5 500. Garde-fous codés : 30 s seulement avec un match chaud, retour à l’intervalle normal à 80 % du quota du jour (6 000), mode économie inchangé à 10 % restants.
+
+**F124, indice de pression** (journal seulement, nouveau numéro à attribuer) : tirs, tirs cadrés, corners et possession des 10 dernières minutes par équipe, calculés à partir des statistiques déjà relevées (aucune requête ; possession déduite des possessions cumulées). Inscrits au Journal (règle « F124 ») à chaque évaluation, et dans le journal du radar.
+
+**Journal du radar et bilan (section 7)** : une ligne par équipe et par lecture (`radar_readings`), les buts viennent du journal F162-Bis. Statistiques, « Radar F122 : bilan » et commande `php artisan radar:bilan` : un signal = la première lecture d’une équipe à un niveau entre deux buts ; juste si elle marque le but suivant ; groupes par niveau, avec ou sans baisse continue, avec ou sans pression, écart ≤ 0.50 ou plus.
+
 ## Annexe « Quoi coder v3 », sections 6 à 9 (28 novembre 2026)
 
 Le module Plancher+ (sections 1 à 5) est codé depuis le 29 novembre 2026 : voir « Module Plancher+ » plus bas.

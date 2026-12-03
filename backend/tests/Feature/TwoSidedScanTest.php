@@ -68,6 +68,8 @@ class TwoSidedScanTest extends TestCase
     public function test_the_away_team_falling_odds_alert_although_the_home_team_has_the_smaller_gap(): void
     {
         Setting::query()->where('key', 'rules.targeted_requires_gap_and_confidence')->update(['value' => '0']);
+        // Écart croisé 4.50 − 4.10 = 0.40 : sans ce réglage, F121-K (v6) retirerait le pari ciblé (cas testé ailleurs).
+        Setting::query()->where('key', 'rules.f121k_enabled')->update(['value' => '0']);
         $match = TrackedMatch::query()->create([
             'provider' => 'real',
             'provider_match_id' => '601',

@@ -30,7 +30,7 @@ final class GoalFloorScanService
     public const EVENT_TYPE = 'plancher_scan';
 
     /** Options portant une ligne Over sur le total du match : « déjà posée » selon les conditions de postedLines(). */
-    private const POSTED_TYPES = ['neutral', 'over45', 'plancher_central', 'plancher_prudent'];
+    public const POSTED_TYPES = ['neutral', 'over45', 'plancher_central', 'plancher_prudent'];
 
     public function __construct(private readonly AlertMessageFormatter $formatter = new AlertMessageFormatter) {}
 
@@ -240,13 +240,14 @@ final class GoalFloorScanService
      * Une option marquée « Jouée » compte toujours. Sinon, elle ne compte pas si elle est marquée « Ignorée », si l’envoi
      * de son alerte a échoué, ou si l’alerte (hors Plancher) partait d’un score annulé depuis (score redescendu).
      *
+     * @param  list<string>|null  $types  Types d’options comptés (défaut : ceux du Plancher).
      * @return list<float>
      */
-    public function postedLines(TrackedMatch $trackedMatch): array
+    public function postedLines(TrackedMatch $trackedMatch, ?array $types = null): array
     {
         /** @var Collection<int, AlertOption> $options */
         $options = AlertOption::query()
-            ->whereIn('type', self::POSTED_TYPES)
+            ->whereIn('type', $types ?? self::POSTED_TYPES)
             ->whereHas('alert.opportunityLog', fn ($query) => $query->where('tracked_match_id', $trackedMatch->id))
             ->with('alert.opportunityLog.matchSnapshot')
             ->get();

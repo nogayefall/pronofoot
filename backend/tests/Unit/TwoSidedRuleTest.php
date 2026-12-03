@@ -147,13 +147,13 @@ class TwoSidedRuleTest extends TestCase
         $this->assertSame([], $abstention->options);
     }
 
-    public function test_f121_d_keeps_its_over_four_point_five_without_targeted_option(): void
+    public function test_f121_d_bets_goals_plus_half_without_targeted_option(): void
     {
         $result = $this->decide(2, 2, ['2-2' => 8.00, '3-2' => 6.00, '2-3' => 8.00], ['home' => -10.0, 'away' => 0.0]);
 
         $this->assertSame('F121-D', $result->decisiveRule);
-        $this->assertSame('Over 4.5 buts', $result->suggestedAction);
-        $this->assertSame([], $result->options);
+        $this->assertSame('Over 4.5 buts', $result->suggestedAction, '2-2 : 4 buts + 0.5.');
+        $this->assertSame([['type' => 'over45', 'label' => 'Over 4.5 buts (F121-D)', 'line' => 'Over 4.5', 'action' => 'Over 4.5 buts', 'odds' => null, 'origin' => 'open_match']], $result->options, 'Pas d’option ciblée ; cote absente (le scan retire alors l’alerte).');
     }
 
     public function test_f121_x_cross_gap_is_off_by_default_and_gives_a_neutral_bet_when_enabled(): void

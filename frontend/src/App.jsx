@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceStatisticsRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
+import { radarGroupRows, radarSignalRows, createRuleTestPayload, requestAdminApi, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, scanModeLabel, upcomingMatchesView, statisticsOptionRows, sourceRate, confidenceStatisticsRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, OPTION_DECISIONS, OPTION_OUTCOMES, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, DEFAULT_TRACKED_LEAGUE_IDS } from './adminData'
 import { AlertCard, AlertOptionsEditor, Brand, ConfidenceBreakdown, PlancherDetails, PlancherPlusDetails, ReasonText, EmptyState, Icon, MetricCard, Pill, ScanModeControl, Section, VitalityBar } from './ui'
 import './App.css'
 
@@ -34,7 +34,7 @@ function plural(count, word) {
 const ruleDescriptions = [
   { id: 'F121-C', title: 'Écart des deux équipes', status: 'Disponible', detail: 'Pour chaque équipe : écart = cote du score de son prochain but − cote du score actuel, et tendance de cette cote. Les deux équipes sont évaluées ; la plus forte alerte l’emporte (critique, puis écart le plus négatif, puis baisse la plus forte, à confirmer).' },
   { id: 'F121-C.2', title: 'Avantage de deux buts', status: 'Disponible', detail: 'Indicatif : ne désigne plus l’équipe, puisque les deux équipes sont évaluées.' },
-  { id: 'F121-D', title: 'Match ouvert', status: 'Disponible', detail: 'Au moins 4 buts et cotes des scores suivants ≤ 8.00 : Over 4.5.' },
+  { id: 'F121-D', title: 'Match ouvert', status: 'Disponible', detail: 'Au moins 4 buts et cotes des scores suivants ≤ 8.00 : Over (buts marqués + 0.5), seulement avec sa cote.' },
   { id: 'F162-Bis', title: 'Baisse obligatoire', status: 'Disponible', detail: 'Cote du prochain but en baisse de plus de 5 % en 2 minutes : alerte critique, prioritaire sur l’écart.' },
   { id: 'F121-E1', title: 'Écart négatif', status: 'Disponible', detail: 'Cote du prochain but inférieure à celle du score actuel : alerte critique.' },
   { id: 'F121-G', title: 'Filtre d’abstention', status: 'Disponible', detail: 'Écart positif au-delà de 0.50 sans forte baisse : abstention. Entre 0 et 0.50 : alerte haute.' },
@@ -44,7 +44,7 @@ const ruleDescriptions = [
 ]
 
 // Réglages provisoires du Plancher+ (annexe v5) : échelle B, régimes, plafond, Totaux d’équipe, choix du pari, à recalibrer avec le Journal.
-const PROVISIONAL_SETTINGS = ['plancher_plus.under45_scale', 'plancher_plus.bet_line', 'plancher_plus.tp_min_scores', 'plancher_plus.regime_festival_below', 'plancher_plus.regime_controlled_up_to', 'plancher_plus.regime_closed_above', 'plancher_plus.ceiling_validated_percent', 'plancher_plus.team_totals_enabled', 'plancher_plus.team_total_scale']
+const PROVISIONAL_SETTINGS = ['plancher_plus.under45_scale', 'plancher_plus.bet_line', 'plancher_plus.tp_min_scores', 'plancher_plus.regime_festival_below', 'plancher_plus.regime_controlled_up_to', 'plancher_plus.regime_closed_above', 'plancher_plus.ceiling_validated_percent', 'plancher_plus.team_totals_enabled', 'plancher_plus.team_total_scale', 'radar.window_minutes', 'radar.high_percent', 'radar.step_percent']
 
 const settingLabels = {
   'scan.odds_interval_seconds': 'Fréquence de lecture des cotes (secondes)',
@@ -65,8 +65,18 @@ const settingLabels = {
   'rules.halftime_under25_max': 'F121-E2 : Under 2.5 maximal',
   'rules.open_match_min_goals': 'F121-D : nombre minimal de buts',
   'rules.abstention_gap_threshold': 'F121-G : seuil d’écart d’abstention',
-  'rules.minutes_remaining_enabled': 'Abstention s’il reste peu de minutes (à confirmer)',
-  'rules.minutes_remaining_min': 'Minutes de jeu restantes minimales (à confirmer)',
+  'rules.minutes_remaining_enabled': 'Abstention s’il reste peu de minutes',
+  'rules.minutes_remaining_min': 'Minutes de jeu restantes (abstention à partir de 90 − N)',
+  'rules.f121k_enabled': 'F121-K : fausse favori (retire le pari ciblé)',
+  'rules.f121k_cross_gap_min': 'F121-K : écart croisé minimal',
+  'radar.enabled': 'F122 : radar de baisse (lecture et journal)',
+  'radar.alerts_enabled': 'F122 : le radar agit sur les alertes',
+  'radar.window_minutes': 'F122 : fenêtre de la référence (minutes)',
+  'radar.high_percent': 'F122 : seuil « alerte haute » (%)',
+  'radar.critical_percent': 'F122 : seuil « alerte critique » (%)',
+  'radar.very_strong_percent': 'F122 : seuil « très forte » (%)',
+  'radar.step_percent': 'F122 : baisse minimale d’une lecture (×n, %)',
+  'radar.hot_odds_interval_seconds': 'F122 : relecture des cotes avec un match chaud (s)',
   'alerts.level_negative_gap': 'Niveau d’alerte : écart négatif',
   'alerts.level_positive_gap': 'Niveau d’alerte : écart sous le seuil',
   'rules.decision_pipeline': 'Ordre de décision (à confirmer)',
@@ -148,7 +158,17 @@ const settingDescriptions = {
   'rules.open_match_min_goals': 'Total de buts à partir duquel le score est « élevé » pour F121-D.',
   'rules.abstention_gap_threshold': 'Au-delà, abstention (F121-G) ; entre 0 exclu et ce seuil inclus, alerte haute.',
   'rules.minutes_remaining_enabled': 'Règle hors pseudo-code du client, désactivée par défaut.',
-  'rules.minutes_remaining_min': 'Abstention s’il reste moins de ces minutes sur 90.',
+  'rules.minutes_remaining_min': 'Abstention dès qu’il reste ces minutes ou moins sur 90 : 5 → à partir de 85’ (décision du client du 3 décembre 2026).',
+  'rules.f121k_enabled': 'Écart croisé = |cote prochain but domicile − cote prochain but extérieur|. Sous le seuil : piège, pas de pari ciblé ; le neutre reste proposé. Pari inversé non activé.',
+  'rules.f121k_cross_gap_min': 'Sous cet écart croisé (1.00), le pari ciblé est retiré.',
+  'radar.enabled': 'Lit la cote « prochain but » de chaque équipe à chaque relevé et l’inscrit au journal du radar, avec la pression des 10 dernières minutes (F124). Avec un match chaud, passages et cotes toutes les 30 s : environ 1 300 (10 matchs) à 2 300 (18 matchs) requêtes de plus par jour ; plafond à 80 % du quota. Désactivé tant que le client n’a pas validé.',
+  'radar.alerts_enabled': 'Signal dès l’alerte haute ; après un verrou F162-Bis : renfort ou contre-verrou ; pari ciblé avec un écart > 0.50 seulement si « très forte » ou « baisse continue ×2 » (seuil ciblé de 30 % gardé). Demande aussi le radar actif.',
+  'radar.window_minutes': 'Référence = la cote la plus haute de ces dernières minutes ; remise à zéro à chaque but.',
+  'radar.high_percent': 'Baisse depuis la référence à partir de laquelle le niveau est « alerte haute » (inclus).',
+  'radar.critical_percent': 'Au-delà (« plus de 10 % »), le niveau est « alerte critique ».',
+  'radar.very_strong_percent': 'À partir de cette baisse (incluse), « très forte » : peut remplacer le verrou F162-Bis.',
+  'radar.step_percent': 'Une lecture qui baisse d’au moins ce pourcentage sur la précédente prolonge la « baisse continue ×n ».',
+  'radar.hot_odds_interval_seconds': 'Une requête pour tous les matchs ; seulement si le radar est actif et qu’un match chaud est suivi.',
   'alerts.level_negative_gap': 'Libellé d’une alerte F121-E1.',
   'alerts.level_positive_gap': 'Libellé d’une alerte sur écart positif inférieur au seuil.',
   'rules.decision_pipeline': 'Étapes : F121-E2, F121-D, designation, vitality, trend, gap. La convergence s’active avec le paramètre dédié.',
@@ -1030,6 +1050,16 @@ function App() {
                   {goalFloorComparisonColumns(statistics).some((column) => column.options > 0) ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Mesure</th>{goalFloorComparisonColumns(statistics).map((column) => <th scope="col" key={column.type}>{column.label}</th>)}</tr></thead><tbody>{[['Paris', (column) => column.options], ['Matchs', (column) => column.matches], ['Gagnés', (column) => column.won], ['Perdus', (column) => column.lost], ['En attente', (column) => column.pending], ['Taux de réussite', (column) => sourceRate(column)], ['Taux automatique', (column) => sourceRate(column.auto)], ['Cote moyenne', (column) => column.averageOdds === null || column.averageOdds === undefined ? '—' : String(column.averageOdds).replace('.', ',')], ['Gain net (mise 1)', (column) => column.netUnits === null || column.netUnits === undefined ? '—' : `${column.netUnits > 0 ? '+' : ''}${String(column.netUnits).replace('.', ',')}`]].map(([label, value]) => <tr key={label}><th scope="row">{label}</th>{goalFloorComparisonColumns(statistics).map((column) => <td className="num" key={column.type}>{value(column)}</td>)}</tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Pas encore de paris Plancher ou Plancher+" message="Les paris sont notés automatiquement à la fin de chaque match." />}
                 </div>
               </Section>
+              <Section title="Radar F122 : bilan" aside="Un signal = la première lecture d’une équipe à un niveau, entre deux buts. Juste : cette équipe marque le but suivant. Aucun but et en attente : hors taux. Pas de décision automatique avant 30 à 50 signaux (profil v6).">
+                <div className="panel panel-flush">
+                  {radarGroupRows(statistics).some((row) => row.good + row.bad > 0) ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Groupe</th><th scope="col">Justes</th><th scope="col">Fausses</th><th scope="col">Taux</th></tr></thead><tbody>{radarGroupRows(statistics).map((row) => <tr key={row.label}><th scope="row">{row.label}</th><td className="num">{row.good}</td><td className="num">{row.bad}</td><td className="num">{row.rate}</td></tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Pas encore de signal du radar" message="Le radar est désactivé tant que son coût en requêtes n’est pas validé (Paramètres)." />}
+                </div>
+              </Section>
+              {radarSignalRows(statistics).length > 0 && <Section title="Radar F122 : journal" aside="Derniers signaux : baisse depuis la cote la plus haute des 20 dernières minutes, baisse continue ×n, écart, pression des 10 dernières minutes (F124) et but suivant.">
+                <div className="panel panel-flush">
+                  <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Match</th><th scope="col">Minute</th><th scope="col">Équipe</th><th scope="col">Niveau</th><th scope="col">Baisse</th><th scope="col">Écart</th><th scope="col">Pression</th><th scope="col">Résultat</th></tr></thead><tbody>{radarSignalRows(statistics).map((row) => <tr key={row.key}><td>{row.match}</td><td className="num">{row.minute}</td><td>{row.team}</td><td>{row.level}</td><td className="num">{row.drop}</td><td className="num">{row.gap}</td><td>{row.pressure}</td><td>{row.result}</td></tr>)}</tbody></table></div>
+                </div>
+              </Section>}
               <Section title="Requêtes API par jour" aside="Toutes les requêtes envoyées à API-Football, comptées par PronoFoot, par jour UTC (le quota du fournisseur repart à zéro à minuit UTC). 14 derniers jours, ou la période filtrée.">
                 <div className="panel panel-flush">
                   {apiRequestRows(statistics).length ? <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Jour (UTC)</th><th scope="col">Requêtes</th><th scope="col">Échecs de connexion</th><th scope="col">Par type</th></tr></thead><tbody>{apiRequestRows(statistics).map((row) => <tr key={row.key}><td className="num cell-nowrap">{row.day}</td><td className="num"><strong>{row.total}</strong></td><td className="num">{row.failures}</td><td className="num">{row.detail}</td></tr>)}</tbody></table></div> : <EmptyState icon="chart" title="Aucune requête comptée" message="Le compteur démarre au déploiement du 1er décembre 2026." />}

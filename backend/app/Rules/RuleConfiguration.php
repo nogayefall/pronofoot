@@ -61,6 +61,10 @@ final readonly class RuleConfiguration
      *                                                  neutre. Désactivé dans cette classe pure (tests), activé par défaut par RuleConfigurationFactory.
      * @param  float  $targetedMinimumConfidence  Score de confiance minimal du pari ciblé (30 %, inclus).
      * @param  float  $neutralMinimumConfidence  Score de confiance minimal du pari neutre (20 %, inclus).
+     * @param  bool  $crossGapTrapEnabled  F121-K (fausse favori, profil v6) : écart croisé sous le seuil → pas de pari ciblé, le
+     *                                     neutre reste proposé. Désactivé dans cette classe pure, activé par défaut par la fabrique.
+     * @param  float  $crossGapTrapMinimum  F121-K : écart croisé |cote prochain but domicile − cote prochain but extérieur| (1.00).
+     * @param  bool  $radarAlerts  F122 (profil v6) : le radar agit sur les alertes (signal, rôle après un verrou, écart > 0.50).
      */
     public function __construct(
         public array $activeRules = self::DEFINED_RULES,
@@ -80,13 +84,16 @@ final readonly class RuleConfiguration
         public string $positiveGapLevel = 'Haute',
         public array $pipeline = self::DEFAULT_PIPELINE,
         public float $abstentionGapThreshold = 0.50,
-        public int $minimumMinutesRemaining = 10,
+        public int $minimumMinutesRemaining = 5,
         public float $crossGapMaximum = 1.0,
         public bool $followLeader = false,
         public bool $halftimeSignalDecides = true,
         public bool $targetedRequiresGapAndConfidence = false,
         public float $targetedMinimumConfidence = 30.0,
         public float $neutralMinimumConfidence = 20.0,
+        public bool $crossGapTrapEnabled = false,
+        public float $crossGapTrapMinimum = 1.0,
+        public bool $radarAlerts = false,
     ) {
         foreach ([
             'maximumDirectionalGap' => $maximumDirectionalGap,
@@ -99,6 +106,7 @@ final readonly class RuleConfiguration
             'halftimeUnderMaximum' => $halftimeUnderMaximum,
             'abstentionGapThreshold' => $abstentionGapThreshold,
             'crossGapMaximum' => $crossGapMaximum,
+            'crossGapTrapMinimum' => $crossGapTrapMinimum,
         ] as $name => $value) {
             if (! is_finite($value) || $value < 0) {
                 throw new InvalidArgumentException("Le paramètre {$name} doit être un nombre positif ou nul.");

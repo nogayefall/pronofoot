@@ -157,11 +157,12 @@ class RuleEngineTest extends TestCase
         $this->assertTrue((new RuleEngine)->evaluate($input, new RuleConfiguration)->shouldAlert, 'Désactivée par défaut.');
         $late = (new RuleEngine)->evaluate($input, new RuleConfiguration(pipeline: $enabled));
         $this->assertFalse($late->shouldAlert);
-        $this->assertStringContainsString('moins de 10 minutes', $late->reason);
+        $this->assertStringContainsString("Il reste 5 minutes de jeu ou moins (à partir de 85')", $late->reason, "Décision du client (3 décembre 2026) : 5 minutes, abstention à partir de 85'.");
         $this->assertTrue((new RuleEngine)->evaluate(
-            new RuleInput(homeScore: 0, awayScore: 0, exactScoreOdds: ['0-0' => 7.5, '1-0' => 6.5, '0-1' => 9.8], vitalityScore: 61, oddsChangePercent: -1.0, minute: 80),
+            new RuleInput(homeScore: 0, awayScore: 0, exactScoreOdds: ['0-0' => 7.5, '1-0' => 6.5, '0-1' => 9.8], vitalityScore: 61, oddsChangePercent: -1.0, minute: 84),
             new RuleConfiguration(pipeline: $enabled),
-        )->shouldAlert, 'À la 80e, il reste exactement 10 minutes : pas d’abstention.');
+        )->shouldAlert, 'À la 84e, il reste 6 minutes : pas d’abstention.');
+        $this->assertSame(5, (new RuleConfiguration)->minimumMinutesRemaining);
     }
 
     public function test_f121_d_signals_when_both_upcoming_score_odds_are_at_most_eight(): void
@@ -179,7 +180,7 @@ class RuleEngineTest extends TestCase
         );
 
         $this->assertSame(RuleVerdict::Candidate, $candidate->rules['F121-D']->verdict);
-        $this->assertSame('Over 4.5 buts', $candidate->rules['F121-D']->suggestedAction);
+        $this->assertSame('Over 5.5 buts', $candidate->rules['F121-D']->suggestedAction, '2-3 : buts marqués + 0.5, jamais Over 4.5 déjà acquis.');
         $this->assertTrue($candidate->shouldAlert, 'F121-D décide avant la vitalité et la tendance.');
         $this->assertSame('F121-D', $candidate->decisiveRule);
         $this->assertSame(RuleVerdict::Candidate, $atThreshold->rules['F121-D']->verdict);

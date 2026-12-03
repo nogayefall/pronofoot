@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -296,7 +296,7 @@ test('statisticsOptionRows lists one row per rule and option type with both rate
   assert.deepEqual(rows.map((row) => [row.key, row.label, row.successRatePercent, row.played.successRatePercent]), [
     ['F121-C-targeted', 'Ciblée', 50, 100],
     ['F121-C-neutral', 'Neutre', 100, null],
-    ['F121-D-over45', 'Over 4.5 (F121-D)', 0, null],
+    ['F121-D-over45', 'Over buts + 0.5 (F121-D)', 0, null],
   ])
   assert.deepEqual(statisticsOptionRows(undefined), [])
 })
@@ -429,4 +429,22 @@ test('plancherPlusSummary shows the v5 regime, ceiling, supported T_P and possib
   assert.equal(pause.ceiling, 'Plafond 4 (Under 4.5, fixé au départ)')
   assert.equal(pause.tp, 'T_P absent (aucun total soutenu par 2 scores ≤ 8.00)')
   assert.deepEqual(pause.flags, ['Plafonné'])
+})
+
+test('radar F122 bilan and journal rows (profil v6, section 7)', () => {
+  const statistics = {
+    radar: {
+      groups: [{ label: 'Tous les signaux', good: 2, bad: 1, rate: 66.7 }, { label: 'Très forte', good: 0, bad: 0, rate: null }],
+      signals: [{ match: 'Leipzig - Lens', score: '2-1', at: '2026-12-02T18:02:00+00:00', minute: 77, team: 'Leipzig', level: 'alerte critique', drop: -14.67, streak: 2, gap: 1.2, role: 'renforce', pressure: true, pressureKnown: true, result: 'juste' }],
+    },
+  }
+  assert.deepEqual(radarGroupRows(statistics), [{ label: 'Tous les signaux', good: 2, bad: 1, rate: '66,7 %' }, { label: 'Très forte', good: 0, bad: 0, rate: '—' }])
+  const [row] = radarSignalRows(statistics)
+  assert.equal(row.match, 'Leipzig - Lens (2-1)')
+  assert.equal(row.minute, '77’')
+  assert.equal(row.level, 'alerte critique · ×2 · renfort du verrou')
+  assert.equal(row.drop, '14,67 %')
+  assert.equal(row.gap, '+1,20')
+  assert.equal(row.pressure, 'de son côté')
+  assert.deepEqual(radarSignalRows({}), [])
 })

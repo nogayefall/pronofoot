@@ -232,6 +232,8 @@ final class AlertMessageFormatter
      */
     private function optionLines(array $options, string $homeTeam, string $awayTeam): array
     {
+        // Pari F121-D : déjà dans la ligne « Pari » et sa cote dans les cotes affichées.
+        $options = array_values(array_filter($options, fn (array $option): bool => ($option['type'] ?? null) !== 'over45'));
         if ($options === []) {
             return [];
         }

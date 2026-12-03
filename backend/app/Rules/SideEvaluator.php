@@ -9,6 +9,9 @@ namespace App\Rules;
  * Après un but, F162-Bis suit le verrou (annexe v3, section 6) jusqu’au but suivant : seule l’équipe verrouillée peut
  * recevoir un signal de baisse ; les autres étapes (écart négatif F121-E1, petit écart F121-C…) sont inchangées.
  * Écart = cote du score du prochain but de l’équipe − cote du score actuel.
+ * Radar F122 (profil v6, paramètre « radar agit sur les alertes ») : sans verrou, une baisse d’au moins 5 % depuis la
+ * référence donne un signal F122 (après F162-Bis) ; avec un verrou, l’équipe verrouillée qui continue de baisser renforce
+ * l’alerte, et l’adversaire en contre-verrou devient la seule équipe désignée.
  */
 final class SideEvaluator
 {
@@ -70,9 +73,39 @@ final class SideEvaluator
 
         $lock = $input->f162Lock;
         $lockSignal = $lock !== null && ($lock['signal'] ?? null) === $side && $configuration->isActive('F162-Bis');
+        $radar = $configuration->radarAlerts ? ($input->radar[$side] ?? null) : null;
+        $opponentRadar = $configuration->radarAlerts ? ($input->radar[$side === SideOutcome::HOME ? SideOutcome::AWAY : SideOutcome::HOME] ?? null) : null;
+        $locked = in_array($lock['locked'] ?? null, [SideOutcome::HOME, SideOutcome::AWAY], true);
+        $radarAlert = fn (string $reason, string $step): SideOutcome => $alert(
+            in_array($radar['level'] ?? null, [PressureRadar::CRITICAL, PressureRadar::VERY_STRONG], true) ? 2 : 1,
+            'F122',
+            $reason.' : '.$this->radarText($radar),
+            $step,
+        );
+        // Verrou posé : le radar ne donne plus de signal ordinaire, seulement « renforce » ou « contre-verrou ».
+        if ($locked && ($radar !== null || $opponentRadar !== null) && ($phase === RuleInput::POST_GOAL_WINDOW || in_array('trend_drop', $steps, true))) {
+            $step = $phase === RuleInput::POST_GOAL_WINDOW ? 'post_goal_window' : 'trend_drop';
+            if (($radar['role'] ?? null) === PressureRadar::COUNTER_LOCK) {
+                return $radarAlert('contre-verrou du radar F122 (l’adversaire de l’équipe verrouillée)', $step);
+            }
+            if (($opponentRadar['role'] ?? null) === PressureRadar::COUNTER_LOCK) {
+                return $abstain('contre-verrou du radar F122 en faveur de l’adversaire : cette équipe n’est plus désignée', $step);
+            }
+            if ($lockSignal) {
+                return $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'].(($radar['role'] ?? null) === PressureRadar::REINFORCE ? ' ; renforcé par le radar F122 ('.$this->radarText($radar).')' : ''), $step);
+            }
+            if (($radar['role'] ?? null) === PressureRadar::REINFORCE) {
+                return $radarAlert('verrou F162-Bis renforcé par le radar F122 (la cote continue de baisser)', $step);
+            }
+        }
+
         if ($phase === RuleInput::POST_GOAL_WINDOW && $lock !== null) {
-            return $lockSignal
-                ? $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'], 'post_goal_window')
+            if ($lockSignal) {
+                return $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'], 'post_goal_window');
+            }
+
+            return ! $locked && PressureRadar::signals($radar)
+                ? $radarAlert('radar F122 après un but (pas encore de verrou)', 'post_goal_window')
                 : $abstain('fenêtre après un but : pas de signal F162-Bis pour cette équipe (verrou : '.$lock['label'].')', 'post_goal_window');
         }
 
@@ -97,13 +130,19 @@ final class SideEvaluator
                         return $alert(2, 'F162-Bis', 'verrou F162-Bis après un but : '.$lock['label'], $step);
                     }
 
-                    if (! $trendUsable) {
+                    // Radar F122 sans verrou : baisse d’au moins 5 % depuis la cote la plus haute des 20 dernières minutes.
+                    $radarSignal = ! $locked && PressureRadar::signals($radar);
+                    if (! $trendUsable && ! $radarSignal) {
                         return $abstain('tendance non calculable', $step);
                     }
 
                     // Après un but, la baisse sur 2 minutes ne donne plus de signal F162-Bis : seul le verrou décide.
-                    if ($lock === null && $configuration->isActive('F162-Bis') && $change < -$threshold) {
+                    if ($trendUsable && $lock === null && $configuration->isActive('F162-Bis') && $change < -$threshold) {
                         return $alert(2, 'F162-Bis', 'baisse de plus de '.$this->percent($threshold).' en 2 minutes : le bookmaker a eu une information (F162-Bis)', $step);
+                    }
+
+                    if ($radarSignal) {
+                        return $radarAlert('radar F122, la cote du prochain but baisse', $step);
                     }
 
                     $continue($step);
@@ -162,6 +201,18 @@ final class SideEvaluator
     private function odds(mixed $value): ?float
     {
         return is_numeric($value) && is_finite((float) $value) && (float) $value > 0 ? (float) $value : null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $radar
+     */
+    private function radarText(?array $radar): string
+    {
+        $drop = is_numeric($radar['drop'] ?? null) ? number_format(abs((float) $radar['drop']), 2, ',', '').' %' : 'n.c.';
+        $reference = is_numeric($radar['reference'] ?? null) ? number_format((float) $radar['reference'], 2, '.', '') : 'n.c.';
+        $streak = (int) ($radar['streak'] ?? 0);
+
+        return ($radar['level'] ?? 'n.c.')." (baisse de {$drop} depuis la référence {$reference}".($streak > 0 ? ", baisse continue ×{$streak}" : '').')';
     }
 
     private function percent(float $value): string

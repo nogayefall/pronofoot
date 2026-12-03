@@ -276,6 +276,13 @@ Détails et tableaux : [`CONFORMITE_PHASE1.md`](./CONFORMITE_PHASE1.md). Guide d
 
 - Un scan Plancher ou Plancher+ qui ne peut pas se faire est retenté toutes les 2 minutes, 3 fois au plus, puis « tenté sans résultat » au Journal ; aucune ligne Over/Under demandée sans cotes de score exact. Tests : pause sans cotes 13 → 0 requête `bet=25` ; départ avec cotes suspendues 11 → 3.
 
+### Profil V11.9 v6 (3 décembre 2026)
+
+- « Minutes restantes » : 5 minutes (abstention à partir de 85’).
+- F121-D : Over buts + 0.5 au lieu d’Over 4.5 fixe, seulement avec sa cote ; aucun pari Over sur une ligne déjà acquise ou déjà posée.
+- F121-K : écart croisé < 1.00 → pas de pari ciblé, neutre gardé.
+- F122 (radar) et F124 (pression des 10 dernières minutes) codés, journal et bilan dans Statistiques ; radar désactivé en attendant la validation de son coût (+1 300 à +2 300 requêtes par jour).
+
 ## Guide de démarrage et de test local
 
 ### 1. Démarrer les deux serveurs et ouvrir la connexion

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\OpportunityLog;
 use App\Services\ApiRequestCounter;
+use App\Services\RadarBilan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -88,6 +89,12 @@ final class AdminStatisticsController extends Controller
             'goalFloorComparison' => collect(self::GOAL_FLOOR_TYPES)->mapWithKeys(fn (string $type): array => [$type => $this->goalFloorBlock($options->where('type', $type))]),
             'refusalsByFilter' => $refusals,
             'apiRequests' => app(ApiRequestCounter::class)->days($validated['date_from'] ?? null, $validated['date_to'] ?? null),
+            // Radar F122 (profil v6, section 7) : bilan par groupe et derniers signaux (journal du radar).
+            'radar' => (function (): array {
+                $bilan = app(RadarBilan::class)->build(200);
+
+                return [...$bilan, 'signals' => array_slice($bilan['signals'], 0, 100)];
+            })(),
         ]);
     }
 

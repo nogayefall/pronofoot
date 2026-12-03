@@ -46,7 +46,7 @@ final class RuleConfigurationFactory
             positiveGapLevel: $this->settings->nullableString($settings, 'alerts.level_positive_gap') ?? 'Haute',
             pipeline: $this->pipeline($settings),
             abstentionGapThreshold: is_numeric($settings['rules.abstention_gap_threshold'] ?? null) ? (float) $settings['rules.abstention_gap_threshold'] : 0.50,
-            minimumMinutesRemaining: is_int($settings['rules.minutes_remaining_min'] ?? null) ? $settings['rules.minutes_remaining_min'] : 10,
+            minimumMinutesRemaining: is_int($settings['rules.minutes_remaining_min'] ?? null) ? $settings['rules.minutes_remaining_min'] : 5,
             crossGapMaximum: is_numeric($settings['rules.f121x_cross_gap_max'] ?? null) ? (float) $settings['rules.f121x_cross_gap_max'] : 1.0,
             followLeader: ($settings['rules.follow_leader_enabled'] ?? false) === true,
             // Scan Plancher de la pause actif : il devient le scan E2, le signal Under 2.5 d’origine ne décide plus.
@@ -54,6 +54,9 @@ final class RuleConfigurationFactory
             targetedRequiresGapAndConfidence: ($settings['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
             targetedMinimumConfidence: is_numeric($settings['rules.targeted_min_confidence'] ?? null) ? (float) $settings['rules.targeted_min_confidence'] : 30.0,
             neutralMinimumConfidence: is_numeric($settings['rules.neutral_min_confidence'] ?? null) ? (float) $settings['rules.neutral_min_confidence'] : 20.0,
+            crossGapTrapEnabled: ($settings['rules.f121k_enabled'] ?? true) !== false,
+            crossGapTrapMinimum: is_numeric($settings['rules.f121k_cross_gap_min'] ?? null) ? (float) $settings['rules.f121k_cross_gap_min'] : 1.0,
+            radarAlerts: ($settings['radar.enabled'] ?? false) === true && ($settings['radar.alerts_enabled'] ?? false) === true,
         );
     }
 
