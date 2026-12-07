@@ -142,6 +142,13 @@ PronoFoot vérifie toujours dans cet ordre et s’arrête à la première condit
 - **neutre + ciblé** (30 à 55 %) ;
 - **alerte forte** (55 % et plus).
 
+**Cote du pari ciblé.** Une option ciblée affiche deux cotes :
+
+- la **cote prochain but** de l’équipe, celle du pari ;
+- la **cote du score** exact suivant, celle des règles, plus haute.
+
+La page Statistiques calcule le gain réel du ciblé avec la cote prochain but (section « Pari ciblé à la cote réelle »).
+
 L’alerte forte est annoncée en tête du message Telegram et signalée par une pastille dans le Journal. Les trois seuils se règlent dans Paramètres. Une équipe à dix (carton rouge) n’est jamais la cible : ni du pari ciblé, ni du verrou F162-Bis, ni du radar, ni du contre-verrou. Le pari neutre reste proposé. La page Statistiques compare toujours « confiance élevée » et « confiance faible ».
 5. **Hausse** de cette cote, ou tendance pas encore calculable (moins de 2 minutes de cotes depuis le début du suivi) → Abstention.
 6. **Écart négatif** → **Alerte Critique**.

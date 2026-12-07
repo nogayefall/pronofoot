@@ -27,6 +27,7 @@ class AlertOption extends Model
         'score_key',
         'line',
         'odds',
+        'next_goal_odds',
         'decision',
         'outcome',
         'outcome_source',
@@ -38,6 +39,7 @@ class AlertOption extends Model
         return [
             'position' => 'integer',
             'odds' => 'float',
+            'next_goal_odds' => 'float',
             'settled_at' => 'datetime',
         ];
     }

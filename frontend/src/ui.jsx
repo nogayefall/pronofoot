@@ -193,7 +193,7 @@ export function AlertOptionsEditor({ log, busy, decisions, outcomes, onOption, o
         <li key={option.id} className="option-item">
           <div className="option-head">
             <strong>{option.label}</strong>
-            <span className="num">{[option.line, option.scoreKey ? `score ${option.scoreKey}` : null, option.odds ? `cote ${Number(option.odds).toFixed(2)}` : null].filter(Boolean).join(' · ')}</span>
+            <span className="num">{[option.line, option.type === 'targeted' ? (option.nextGoalOdds ? `cote prochain but ${Number(option.nextGoalOdds).toFixed(2)}` : 'cote prochain but n.c.') : null, option.scoreKey ? `score ${option.scoreKey}` : null, option.odds ? `${option.type === 'targeted' ? 'cote du score' : 'cote'} ${Number(option.odds).toFixed(2)}` : null].filter(Boolean).join(' · ')}</span>
           </div>
           <div className="option-controls">
             <label className="option-field">Décision

@@ -717,3 +717,29 @@ export function confidenceSummary(confidence, tier = null) {
   const level = Number(confidence.score) >= Number(confidence.threshold) ? 'confiance élevée' : 'confiance faible'
   return `${format(confidence.score)} % · ${level} (seuil ${format(confidence.threshold)} %)`
 }
+
+/**
+ * Pari ciblé à la cote réelle du marché « prochain but » (relevée depuis le 8 décembre 2026), par tranche de confiance.
+ * Gain net à mise 1 sur les options réglées dont la cote est connue ; cote moyenne du score exact à côté.
+ */
+export function targetedRealGainRows(statistics) {
+  const decimal = (value, digits = 2) => (value === null || value === undefined ? '—' : Number(value).toFixed(digits).replace('.', ','))
+  const labels = { toutes: 'Toutes les tranches', '0-20': '0 à 20 %', '20-30': '20 à 30 %', '30-40': '30 à 40 %', '40-55': '40 à 55 %', '55+': '55 % et plus (alerte forte)' }
+
+  return Object.entries(labels).map(([key, label]) => {
+    const block = statistics?.targetedRealGain?.[key] ?? {}
+
+    return {
+      key,
+      label,
+      options: block.options ?? 0,
+      withOdds: block.withNextGoalOdds ?? 0,
+      settled: block.settledWithOdds ?? 0,
+      rate: block.successRatePercent === null || block.successRatePercent === undefined ? '—' : `${String(block.successRatePercent).replace('.', ',')} %`,
+      nextGoalOdds: decimal(block.averageNextGoalOdds),
+      exactScoreOdds: decimal(block.averageExactScoreOdds),
+      net: block.netUnits === null || block.netUnits === undefined ? '—' : `${block.netUnits > 0 ? '+' : ''}${decimal(block.netUnits)}`,
+      roi: block.roiPercent === null || block.roiPercent === undefined ? '—' : `${block.roiPercent > 0 ? '+' : ''}${decimal(block.roiPercent, 1)} %`,
+    }
+  })
+}

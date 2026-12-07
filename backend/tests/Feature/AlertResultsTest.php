@@ -32,6 +32,8 @@ class AlertResultsTest extends TestCase
     /** @var list<array<string, mixed>> */
     private array $events = [];
 
+    private bool $nextGoalMarket = false;
+
     /** @var array{0: string, 1: int, 2: int, 3: int}|null Statut, score domicile, extérieur, minute (fixtures?ids=). */
     private ?array $final = null;
 
@@ -75,6 +77,29 @@ class AlertResultsTest extends TestCase
         $this->assertSame('Over 2.5', $options[1]->line);
         $this->assertSame(['pending', 'pending'], $options->pluck('outcome')->all());
         $this->assertSame(['unset', 'unset'], $options->pluck('decision')->all());
+    }
+
+    public function test_a_targeted_alert_records_the_next_goal_odds_beside_the_exact_score_odds(): void
+    {
+        $this->nextGoalMarket = true;
+        $match = $this->match();
+        $before = CarbonImmutable::now()->subMinutes(3);
+        $match->snapshots()->create(['minute' => 60, 'home_score' => 1, 'away_score' => 1, 'exact_score_odds' => ['1-1' => 3.19, '2-1' => 3.10, '1-2' => 10.0], 'statistics' => [], 'odds_captured_at' => $before, 'captured_at' => $before]);
+        $this->live = ['2H', 'Second Half', 62, 1, 1];
+
+        app(ScanService::class)->runOnce(forceRefresh: true);
+
+        $alert = Alert::query()->sole();
+        $targeted = $alert->options->firstWhere('type', 'targeted');
+        $this->assertSame([3.10, 2.05], [$targeted->odds, $targeted->next_goal_odds], 'Cote du score exact gardée, cote prochain but ajoutée.');
+        $this->assertTrue($this->sent('/odds/live?fixture=901'), 'Une requête odds/live?fixture=ID à la création de l’alerte ciblée.');
+        $this->assertStringContainsString('prochain but Sénégal — cote prochain but 2.05 ; score 2-1, cote du score 3.10', $alert->message);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->assertSame(2.05, $this->getJson(route('admin.api.journal.index'))->json('data.0.alert.options.0.nextGoalOdds'));
+        $targeted->forceFill(['outcome' => 'won', 'outcome_source' => 'auto'])->save();
+        $gain = $this->getJson(route('admin.api.statistics'))->assertOk()->json('targetedRealGain.toutes');
+        $this->assertEquals([1, 1, 2.05, 3.1, 1.05, 105], [$gain['withNextGoalOdds'], $gain['settledWithOdds'], $gain['averageNextGoalOdds'], $gain['averageExactScoreOdds'], $gain['netUnits'], $gain['roiPercent']]);
     }
 
     public function test_the_scan_stores_the_automatic_confidence_score_with_the_evaluation(): void
@@ -426,7 +451,15 @@ class AlertResultsTest extends TestCase
                         ['value' => '1-1', 'odd' => '3.19', 'suspended' => false],
                         ['value' => '2-1', 'odd' => '3.10', 'suspended' => false],
                         ['value' => '1-2', 'odd' => '10.00', 'suspended' => false],
-                    ]]],
+                    ]], ...(str_contains($url, 'fixture=') && $this->nextGoalMarket ? [
+                        // Marché « prochain but » (odds/live?fixture=ID) : le rang 3 à 1-1 ; celui des prolongations est ignoré.
+                        ['id' => 162, 'name' => 'Which team will score the 3rd goal in extra time?', 'values' => [['value' => '1', 'odd' => '9.00', 'suspended' => false]]],
+                        ['id' => 92, 'name' => 'Which team will score the 3rd goal?', 'values' => [
+                            ['value' => '1', 'odd' => '2.05', 'suspended' => false],
+                            ['value' => 'No goal', 'odd' => '6.50', 'suspended' => false],
+                            ['value' => '2', 'odd' => '2.40', 'suspended' => false],
+                        ]],
+                    ] : [])],
                 ]]], JSON_THROW_ON_ERROR), 200, $headers);
             }
 

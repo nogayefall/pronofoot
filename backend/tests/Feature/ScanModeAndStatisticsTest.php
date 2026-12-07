@@ -78,7 +78,7 @@ class ScanModeAndStatisticsTest extends TestCase
         $this->assertStringContainsString('Vitalité non disponible (statistiques non couvertes)', $decision->reason);
         $message = Alert::query()->sole()->message;
         $this->assertStringContainsString('Vitalité : non disponible (statistiques non couvertes)', $message);
-        $this->assertStringContainsString('Option 1 (ciblée) : prochain but Grimsby — score 2-1, cote 3.10, écart -0.09', $message);
+        $this->assertStringContainsString('Option 1 (ciblée) : prochain but Grimsby — cote prochain but non disponible ; score 2-1, cote du score 3.10, écart -0.09', $message);
         $this->assertStringContainsString('Option 2 (neutre) : un but de plus dans le match — Over 2.5, cote non disponible', $message);
         $this->assertStringContainsString('Aucune option n’est jouée automatiquement.', $message);
     }

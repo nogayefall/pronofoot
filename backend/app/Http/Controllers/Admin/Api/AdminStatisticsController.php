@@ -48,7 +48,7 @@ final class AdminStatisticsController extends Controller
             }
 
             foreach ($alertOptions as $option) {
-                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source, 'level' => $level, 'band' => $band, 'odds' => $option->odds, 'match' => $log->tracked_match_id]);
+                $options->push(['rule' => $rule, 'type' => $option->type, 'position' => $option->position, 'decision' => $option->decision, 'outcome' => $option->outcome, 'source' => $option->outcome_source, 'level' => $level, 'band' => $band, 'odds' => $option->odds, 'nextGoalOdds' => $option->next_goal_odds, 'match' => $log->tracked_match_id]);
             }
         }
 
@@ -87,6 +87,16 @@ final class AdminStatisticsController extends Controller
             'byConfidence' => $options->groupBy('level')->map(fn ($levelOptions) => $levelOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
             'byConfidenceBand' => $options->groupBy('band')->map(fn ($bandOptions) => $bandOptions->groupBy('type')->map(fn ($typeOptions): array => $this->block($typeOptions))),
             'goalFloorComparison' => collect(self::GOAL_FLOOR_TYPES)->mapWithKeys(fn (string $type): array => [$type => $this->goalFloorBlock($options->where('type', $type))]),
+            // Pari ciblé à la cote réelle du marché « prochain but » (relevée depuis le 8 décembre 2026), par tranche de confiance.
+            'targetedRealGain' => (function () use ($options): array {
+                $targeted = $options->where('type', 'targeted');
+                $rows = ['toutes' => $this->realGainBlock($targeted)];
+                foreach (['0-20', '20-30', '30-40', '40-55', '55+'] as $band) {
+                    $rows[$band] = $this->realGainBlock($targeted->where('band', $band));
+                }
+
+                return $rows;
+            })(),
             'refusalsByFilter' => $refusals,
             'apiRequests' => app(ApiRequestCounter::class)->days($validated['date_from'] ?? null, $validated['date_to'] ?? null),
             // Radar F122 (profil v6, section 7) : bilan par groupe et derniers signaux (journal du radar).
@@ -119,6 +129,31 @@ final class AdminStatisticsController extends Controller
                 'lost' => $played->where('outcome', 'lost')->count(),
                 'successRatePercent' => $this->rate($played),
             ],
+        ];
+    }
+
+    /**
+     * Gain net réel du pari ciblé (mise 1) : seulement les options réglées dont la cote « prochain but » est connue ; la
+     * cote moyenne du score exact est donnée à côté pour comparaison.
+     *
+     * @return array<string, mixed>
+     */
+    private function realGainBlock($options): array
+    {
+        $exactScore = $options->filter(fn (array $option): bool => is_numeric($option['odds'] ?? null));
+        $block = $this->goalFloorBlock($options->map(fn (array $option): array => [...$option, 'odds' => $option['nextGoalOdds'] ?? null]));
+
+        return [
+            'options' => $block['options'],
+            'withNextGoalOdds' => $options->filter(fn (array $option): bool => is_numeric($option['nextGoalOdds'] ?? null))->count(),
+            'settledWithOdds' => $block['settledWithOdds'],
+            'won' => $block['won'],
+            'lost' => $block['lost'],
+            'successRatePercent' => $block['successRatePercent'],
+            'averageNextGoalOdds' => $block['averageOdds'],
+            'averageExactScoreOdds' => $exactScore->isEmpty() ? null : round($exactScore->avg(fn (array $option): float => (float) $option['odds']), 3),
+            'netUnits' => $block['netUnits'],
+            'roiPercent' => $block['settledWithOdds'] > 0 && $block['netUnits'] !== null ? round($block['netUnits'] / $block['settledWithOdds'] * 100, 1) : null,
         ];
     }
 

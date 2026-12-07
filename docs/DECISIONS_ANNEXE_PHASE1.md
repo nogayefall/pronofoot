@@ -85,6 +85,31 @@ Autres points à confirmer :
 - **Tendance après un but** : voir la section « Gestion des cotes après un but (complément 4) ». La baisse mécanique de −26 % constatée en réel (2-0 de 9.60 avant le but à 7.10 après) ne compte plus : seules les cotes prises après le but servent.
 - **Journal « pas de scan » (à confirmer)** : une seule ligne quand un match passe en « pas de scan » (écart supérieur à 2.00), et une autre quand il en sort ; rien entre les deux.
 
+## Cote « prochain but » du pari ciblé (8 décembre 2026)
+
+Le client confirme que la cote affichée sur une alerte ciblée était celle du **score exact** suivant, et non celle du marché « prochain but » de l'équipe.
+
+**Le marché dans l'API.** API-Football n'a pas de marché « prochain but » unique. Il y a un marché par rang de but : « Which team will score the Nth goal? », avec N = buts marqués + 1. Les identifiants sont 73 pour le 1er but, 84/85 pour le 2e, 92 pour le 3e, 109 pour le 4e, 112 pour le 5e, etc. Chaque marché a trois valeurs : 1 (domicile), 2 (extérieur), « No goal ».
+
+Vérifié en direct le 7 décembre 2026 :
+- présent sur les 26 matchs en direct ;
+- Al-Hilal – Al Ain, 0-0 : domicile 1,363, extérieur 4,00, pas de but 7,50 ;
+- Venezia – Sassuolo, 1-1 : domicile 1,533, extérieur 5,00, pas de but 4,00.
+
+**Lecture et coût.** Une requête `odds/live?fixture=ID` (tous les marchés du match, 30 à 50 Ko) est faite seulement à la création d'une alerte ciblée, et gardée 30 s.
+- Le rang N change selon le match, donc ce marché ne peut pas être ajouté à la requête du score exact (`bet=23`).
+- La requête `odds/live` sans filtre (environ 500 Ko à chaque passage) a été écartée.
+- Coût : environ 2 à 4 alertes ciblées par match suivi et par jour (relevé du 30 novembre au 7 décembre), soit **+15 à +40 requêtes par jour pour 10 matchs**.
+
+**Enregistrement.** La cote de l'équipe désignée est gardée dans `alert_options.next_goal_odds`. La cote du score exact reste dans `odds`, car c'est celle des règles. Sans marché, l'alerte part quand même, avec « cote prochain but non disponible ».
+
+**Affichage.**
+- Telegram : « prochain but X — cote prochain but 2.05 ; score 2-1, cote du score 3.10 ».
+- Journal : les deux cotes.
+- Statistiques : section « Pari ciblé à la cote réelle (prochain but) », par tranche de confiance. Elle donne le taux, la cote moyenne, la cote du score pour comparaison, et le gain net et le ROI à mise 1.
+
+Ce gain réel ne porte que sur les alertes créées à partir du déploiement : les alertes plus anciennes n'ont pas cette cote.
+
 ## Profil V11.9 v6.1 (7 décembre 2026)
 
 Source : `docs/PRONOFOOT_Formules_profil_V11-9_v6_1.pdf`.

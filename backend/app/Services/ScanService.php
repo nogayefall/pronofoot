@@ -1198,6 +1198,48 @@ class ScanService
      * Cote de l’option neutre (Over buts + 0,5), demandée une seule fois à la création de l’alerte (réponse gardée 60 s
      * par le pilote), jamais à chaque relevé. Marché indisponible : l’option reste « cote non disponible ».
      */
+    /**
+     * Pari ciblé : cote du marché « prochain but » de l’équipe désignée (rang du but = buts marqués + 1), une requête
+     * à la création de l’alerte. Sans marché, l’alerte part quand même ; la cote du score exact reste dans odds.
+     */
+    private function withNextGoalOdds(TrackedMatch $trackedMatch, EngineResult $result, FootballMatch $footballMatch): EngineResult
+    {
+        $index = collect($result->options)->search(fn (array $option): bool => ($option['type'] ?? null) === 'targeted');
+        if ($index === false || $footballMatch->homeScore === null || $footballMatch->awayScore === null) {
+            return $result;
+        }
+
+        try {
+            $odds = $this->oddsProvider->getNextGoalOdds((string) $trackedMatch->provider_match_id, $footballMatch->homeScore + $footballMatch->awayScore + 1);
+        } catch (Throwable) {
+            $odds = null;
+        }
+        $side = $result->options[$index]['side'] ?? null;
+        $value = is_array($odds) && in_array($side, ['home', 'away'], true) ? ($odds[$side] ?? null) : null;
+        if (! is_float($value)) {
+            return $result;
+        }
+
+        $options = $result->options;
+        $options[$index]['nextGoalOdds'] = $value;
+
+        return new EngineResult(
+            $result->shouldAlert,
+            $result->convergenceScore,
+            $result->rules,
+            $result->filters,
+            $result->reason,
+            $result->steps,
+            $result->decisiveRule,
+            $result->level,
+            $result->selection,
+            $result->suggestedAction,
+            $result->sides,
+            $options,
+            $result->confidence,
+        );
+    }
+
     private function withNeutralOptionOdds(TrackedMatch $trackedMatch, EngineResult $result): EngineResult
     {
         $index = null;
@@ -1939,6 +1981,7 @@ class ScanService
             }
 
             $result = $this->withNeutralOptionOdds($trackedMatch, $result);
+            $result = $this->withNextGoalOdds($trackedMatch, $result, $footballMatch);
             $expiresAt = $now->addMinutes($this->settings->integer(
                 $this->settings->all(),
                 'alerts.expiration_minutes',
@@ -1988,6 +2031,7 @@ class ScanService
                     'side' => $option['side'],
                     'score_key' => $option['scoreKey'] ?? null,
                     'odds' => $option['odds'] ?? null,
+                    'next_goal_odds' => $option['nextGoalOdds'] ?? null,
                 ];
             } elseif (($option['type'] ?? null) === 'neutral') {
                 $rows[] = ['type' => 'neutral', 'label' => 'Un but de plus dans le match', 'line' => $option['line'] ?? null, 'odds' => $option['odds'] ?? null];

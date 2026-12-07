@@ -25,4 +25,12 @@ interface OddsProvider
      * @return array<string, array<string, float>>
      */
     public function getOverLineOdds(): array;
+
+    /**
+     * Cotes du marché « prochain but » d’un match : « Which team will score the Nth goal? » (N = buts marqués + 1),
+     * valeurs 1 (domicile), 2 (extérieur) et « No goal ». Appelée seulement à la création d’une alerte ciblée.
+     *
+     * @return array{home: float|null, away: float|null, none: float|null}|null Null si le marché est absent.
+     */
+    public function getNextGoalOdds(string $fixtureId, int $goalNumber): ?array;
 }

@@ -22,6 +22,30 @@ final class FakeOddsProvider implements OddsProvider
         return $lines;
     }
 
+    /**
+     * Pilote fictif : cotes « prochain but » du dernier relevé du match (clé next_goal_odds {"home", "away", "none"}).
+     */
+    public function getNextGoalOdds(string $fixtureId, int $goalNumber): ?array
+    {
+        $found = null;
+        foreach ($this->fixtures->load()['matches'] as $match) {
+            if ((string) $match['id'] !== $fixtureId) {
+                continue;
+            }
+            foreach (is_array($match['timeline'] ?? null) ? $match['timeline'] : [] as $snapshot) {
+                if (is_array($snapshot['odds']['next_goal_odds'] ?? null)) {
+                    $found = $snapshot['odds']['next_goal_odds'];
+                }
+            }
+        }
+
+        return $found === null ? null : [
+            'home' => is_numeric($found['home'] ?? null) ? (float) $found['home'] : null,
+            'away' => is_numeric($found['away'] ?? null) ? (float) $found['away'] : null,
+            'none' => is_numeric($found['none'] ?? null) ? (float) $found['none'] : null,
+        ];
+    }
+
     public function __construct(private readonly FakeFixtureLoader $fixtures) {}
 
     public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false, ?array $goalLinesFor = null): OddsFeed

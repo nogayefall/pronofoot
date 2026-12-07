@@ -172,6 +172,7 @@ final class OpportunityLogController extends Controller
             'scoreKey' => $option->score_key,
             'line' => $option->line,
             'odds' => $option->odds,
+            'nextGoalOdds' => $option->next_goal_odds,
             'decision' => $option->decision,
             'outcome' => $option->outcome,
             'outcomeSource' => $option->outcome_source,

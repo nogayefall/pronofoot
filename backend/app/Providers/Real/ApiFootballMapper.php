@@ -433,6 +433,43 @@ final class ApiFootballMapper
      *
      * @return array<string, array<string, float>>|null Null si la réponse n’a pas la structure attendue.
      */
+    /**
+     * Marché « Which team will score the Nth goal? » (N = rang du prochain but) dans odds/live?fixture=ID : valeurs
+     * 1 (domicile), 2 (extérieur), « No goal » ; valeur suspendue ou cote non positive : null. Le marché des prolongations
+     * (« … goal in extra time? ») est ignoré.
+     *
+     * @return array{home: float|null, away: float|null, none: float|null}|null Null si le marché est absent.
+     */
+    public function mapNextGoalOdds(string $rawResponse, int $goalNumber): ?array
+    {
+        try {
+            $payload = json_decode($rawResponse, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        foreach (is_array($payload['response'] ?? null) ? $payload['response'] : [] as $item) {
+            foreach (is_array($item['odds'] ?? null) ? $item['odds'] : [] as $market) {
+                if (preg_match('/^Which team will score the (\d+)(st|nd|rd|th) goal\?$/', (string) ($market['name'] ?? ''), $match) !== 1 || (int) $match[1] !== $goalNumber) {
+                    continue;
+                }
+
+                $odds = ['home' => null, 'away' => null, 'none' => null];
+                foreach (is_array($market['values'] ?? null) ? $market['values'] : [] as $value) {
+                    $key = ['1' => 'home', '2' => 'away', 'No goal' => 'none'][(string) ($value['value'] ?? '')] ?? null;
+                    if ($key !== null && empty($value['suspended']) && is_numeric($value['odd'] ?? null) && (float) $value['odd'] > 1) {
+                        $odds[$key] = (float) $value['odd'];
+                    }
+                }
+                if ($odds['home'] !== null || $odds['away'] !== null) {
+                    return $odds;
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function mapOverLineOdds(string $rawResponse): ?array
     {
         return $this->mapGoalLineOdds($rawResponse, 36, 'Over', false);

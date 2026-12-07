@@ -26,7 +26,7 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
 
 - **Profil V11.9 v6.1 (7 décembre 2026)** :
   - Alerte forte (55 % et plus) : le neutre gagne 91,9 % (173 options), contre 86,7 % toutes tranches, avec une cote moyenne de 1,11. Le ciblé gagne 51,7 % (151), comme partout ailleurs. Le niveau ne rend donc pas le ciblé plus sûr. Détail dans `DECISIONS_ANNEXE_PHASE1.md`.
-  - Gain du ciblé : la cote enregistrée est celle du score exact, pas celle du marché « prochain but ». Pour mesurer un gain réel, il faudrait lire ce marché à chaque alerte (une requête de plus par alerte).
+  - Gain du ciblé : depuis le 8 décembre 2026, la cote du marché « prochain but » est relevée à chaque alerte ciblée (+15 à +40 requêtes par jour pour 10 matchs). Le gain réel s'affiche dans Statistiques ; les alertes antérieures n'ont pas cette cote.
   - Une seule équipe à dix et les deux équipes en signal : neutre seul (l'équipe à onze n'est pas désignée à la place). À confirmer.
   - Verrou posé puis carton rouge pour l'équipe verrouillée : le verrou est levé et l'autre équipe peut être verrouillée. À confirmer.
 - **Profil V11.9 v6 (3 décembre 2026)** :

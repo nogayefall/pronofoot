@@ -254,7 +254,10 @@ final class AlertMessageFormatter
             $team = ($option['side'] ?? null) === 'home' ? $homeTeam : $awayTeam;
             $gap = is_numeric($option['gap'] ?? null) ? ', écart '.$this->signed((float) $option['gap'], 2) : '';
 
-            return "prochain but {$team} — score {$option['scoreKey']}, ".$odds($option).$gap;
+            // Cote du marché « prochain but » (celle du pari), puis la cote du score exact suivant (celle des règles).
+            $nextGoal = is_numeric($option['nextGoalOdds'] ?? null) ? 'cote prochain but '.$this->decimal((float) $option['nextGoalOdds']) : 'cote prochain but non disponible';
+
+            return "prochain but {$team} — {$nextGoal} ; score {$option['scoreKey']}, cote du score ".(is_numeric($option['odds'] ?? null) ? $this->decimal((float) $option['odds']) : 'non disponible').$gap;
         };
 
         if (count($options) === 1 && ($options[0]['type'] ?? null) === 'neutral') {

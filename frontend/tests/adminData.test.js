@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS, targetedRealGainRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -455,4 +455,16 @@ test('confidenceSummary names the v6.1 tier when it is known', () => {
   assert.equal(confidenceSummary({ score: 25 }, 'neutre_seul').replace(/\s/g, ' '), '25,0 % · neutre seul')
   assert.deepEqual(Object.keys(CONFIDENCE_TIERS), ['abstention', 'neutre_seul', 'neutre_cible', 'alerte_forte'])
   assert.equal(CONFIDENCE_TIERS.alerte_forte.tone, 'critical')
+})
+
+test('targetedRealGainRows shows the real gain of the targeted bet by confidence band', () => {
+  const rows = targetedRealGainRows({ targetedRealGain: {
+    toutes: { options: 10, withNextGoalOdds: 4, settledWithOdds: 3, successRatePercent: 50, averageNextGoalOdds: 2.05, averageExactScoreOdds: 4.81, netUnits: 0.15, roiPercent: 5 },
+    '55+': { options: 3, withNextGoalOdds: 1, settledWithOdds: 1, successRatePercent: 0, averageNextGoalOdds: 1.9, averageExactScoreOdds: 4.94, netUnits: -1, roiPercent: -100 },
+  } })
+
+  assert.equal(rows.length, 6)
+  assert.deepEqual(rows[0], { key: 'toutes', label: 'Toutes les tranches', options: 10, withOdds: 4, settled: 3, rate: '50 %', nextGoalOdds: '2,05', exactScoreOdds: '4,81', net: '+0,15', roi: '+5,0 %' })
+  assert.deepEqual([rows[5].label, rows[5].net, rows[5].roi], ['55 % et plus (alerte forte)', '-1,00', '-100,0 %'])
+  assert.deepEqual([rows[1].options, rows[1].net, rows[1].nextGoalOdds], [0, '—', '—'])
 })

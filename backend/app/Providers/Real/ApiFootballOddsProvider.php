@@ -244,6 +244,33 @@ final class ApiFootballOddsProvider implements OddsProvider
         });
     }
 
+    /**
+     * Marché « prochain but » : une requête odds/live?fixture=ID (tous les marchés du match), seulement à la création d’une
+     * alerte ciblée ; réponse gardée 30 s par match et par rang de but. Vérifié en direct le 7 décembre 2026 : marché
+     * présent sur les 26 matchs en direct (identifiants 73, 85, 92, 109… selon le rang).
+     */
+    public function getNextGoalOdds(string $fixtureId, int $goalNumber): ?array
+    {
+        $baseUrl = rtrim(trim((string) config('services.football_api.base_url')), '/');
+        $apiKey = trim((string) config('services.football_api.api_key'));
+        if ($baseUrl === '' || $apiKey === '' || parse_url($baseUrl, PHP_URL_SCHEME) !== 'https' || $goalNumber < 1) {
+            return null;
+        }
+
+        return Cache::remember("pronofoot.odds.next_goal.{$fixtureId}.{$goalNumber}", 30, function () use ($baseUrl, $apiKey, $fixtureId, $goalNumber): ?array {
+            try {
+                $response = Http::acceptJson()
+                    ->timeout((int) config('services.football_api.timeout', 10))
+                    ->withHeaders(['x-apisports-key' => $apiKey])
+                    ->get($baseUrl.'/odds/live', ['fixture' => $fixtureId]);
+            } catch (ConnectionException) {
+                return null;
+            }
+
+            return $response->successful() ? $this->mapper->mapNextGoalOdds($response->body(), $goalNumber) : null;
+        });
+    }
+
     private function remaining(Response $response): ?int
     {
         $remaining = $response->header('x-ratelimit-requests-remaining');

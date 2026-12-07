@@ -15,6 +15,11 @@ final class TheOddsApiProvider implements OddsProvider
         return [];
     }
 
+    public function getNextGoalOdds(string $fixtureId, int $goalNumber): ?array
+    {
+        return null;
+    }
+
     public function getLiveOdds(int $scanNumber = 0, bool $includeUnder25 = false, bool $includeGoalLines = false, bool $includeTeamTotals = false, ?array $goalLinesFor = null): OddsFeed
     {
         return new OddsFeed(
