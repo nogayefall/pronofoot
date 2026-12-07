@@ -24,6 +24,11 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
   - T_P prend le total le plus haut des scores ≤ 8.00 : à la pause du 30 novembre, le pari central demandait souvent 2 buts de plus, à une cote de 1.80 à 1.90 (environ une chance sur deux). Est-ce bien le « plancher » voulu ?
   - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
 
+- **Profil V11.9 v6.1 (7 décembre 2026)** :
+  - Alerte forte (55 % et plus) : le neutre gagne 91,9 % (173 options), contre 86,7 % toutes tranches, avec une cote moyenne de 1,11. Le ciblé gagne 51,7 % (151), comme partout ailleurs. Le niveau ne rend donc pas le ciblé plus sûr. Détail dans `DECISIONS_ANNEXE_PHASE1.md`.
+  - Gain du ciblé : la cote enregistrée est celle du score exact, pas celle du marché « prochain but ». Pour mesurer un gain réel, il faudrait lire ce marché à chaque alerte (une requête de plus par alerte).
+  - Une seule équipe à dix et les deux équipes en signal : neutre seul (l'équipe à onze n'est pas désignée à la place). À confirmer.
+  - Verrou posé puis carton rouge pour l'équipe verrouillée : le verrou est levé et l'autre équipe peut être verrouillée. À confirmer.
 - **Profil V11.9 v6 (3 décembre 2026)** :
   - Radar F122 : activer ? Coût estimé +1 300 requêtes par jour (10 matchs) à +2 300 (18 matchs), plafond à 80 % du quota. Économie possible : aux passages de 30 s, lire le score et la minute dans la réponse des cotes au lieu de la liste des matchs en direct (environ la moitié du surcoût).
   - Radar : faut-il le laisser agir sur les alertes tout de suite, ou d’abord 30 à 50 signaux au journal (recommandation du document) ? Radar Flash (20 % en 30 s) : à confirmer.

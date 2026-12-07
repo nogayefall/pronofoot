@@ -71,10 +71,15 @@ final class SideEvaluator
             };
         }
 
+        // Profil v6.1 : une équipe à dix n’est jamais la cible du verrou F162-Bis, du radar ni du contre-verrou ; ses autres
+        // signaux restent, et le pari ciblé est retiré par le moteur (le neutre reste).
+        $opponent = $side === SideOutcome::HOME ? SideOutcome::AWAY : SideOutcome::HOME;
+        $redCard = (int) ($input->redCards[$side] ?? 0) > 0;
+        $opponentRedCard = (int) ($input->redCards[$opponent] ?? 0) > 0;
         $lock = $input->f162Lock;
-        $lockSignal = $lock !== null && ($lock['signal'] ?? null) === $side && $configuration->isActive('F162-Bis');
-        $radar = $configuration->radarAlerts ? ($input->radar[$side] ?? null) : null;
-        $opponentRadar = $configuration->radarAlerts ? ($input->radar[$side === SideOutcome::HOME ? SideOutcome::AWAY : SideOutcome::HOME] ?? null) : null;
+        $lockSignal = ! $redCard && $lock !== null && ($lock['signal'] ?? null) === $side && $configuration->isActive('F162-Bis');
+        $radar = $configuration->radarAlerts && ! $redCard ? ($input->radar[$side] ?? null) : null;
+        $opponentRadar = $configuration->radarAlerts && ! $opponentRedCard ? ($input->radar[$opponent] ?? null) : null;
         $locked = in_array($lock['locked'] ?? null, [SideOutcome::HOME, SideOutcome::AWAY], true);
         $radarAlert = fn (string $reason, string $step): SideOutcome => $alert(
             in_array($radar['level'] ?? null, [PressureRadar::CRITICAL, PressureRadar::VERY_STRONG], true) ? 2 : 1,

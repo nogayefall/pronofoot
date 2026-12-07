@@ -102,9 +102,10 @@ final class PressureRadar
      * ou qui continue de baisser (×2) avec la pression de son côté.
      *
      * @param  array{home?: array<string, mixed>|null, away?: array<string, mixed>|null}  $readings
+     * @param  list<string>  $excluded  Équipes à dix (carton rouge) : aucun rôle.
      * @return array{home: string|null, away: string|null}
      */
-    public static function roles(?string $locked, array $readings, ?string $pressureSide): array
+    public static function roles(?string $locked, array $readings, ?string $pressureSide, array $excluded = []): array
     {
         $roles = ['home' => null, 'away' => null];
         if (! in_array($locked, ['home', 'away'], true)) {
@@ -112,6 +113,13 @@ final class PressureRadar
         }
 
         $other = $locked === 'home' ? 'away' : 'home';
+        // Profil v6.1 : une équipe à dix n’est ni contre-verrou ni renfort du verrou.
+        if (in_array($other, $excluded, true)) {
+            $readings[$other] = null;
+        }
+        if (in_array($locked, $excluded, true)) {
+            $readings[$locked] = null;
+        }
         $lockedReading = $readings[$locked] ?? null;
         $otherReading = $readings[$other] ?? null;
         if (($otherReading['level'] ?? null) === self::VERY_STRONG

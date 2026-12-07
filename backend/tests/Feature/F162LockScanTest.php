@@ -117,7 +117,8 @@ class F162LockScanTest extends TestCase
         $this->assertSame('Over 3.5 buts', $log->selection, 'Alerte neutre : sélection = pari, sans équipe.');
         $this->assertSame('Over 3.5 buts', $log->suggested_action);
         $this->assertStringContainsString('Pari ciblé retiré : écart +1.55 supérieur à 0.50 (F121-G). Pari neutre seul', $log->reason);
-        $this->assertStringContainsString('Confiance : 33 % (confiance faible)', $log->alert->message, 'Étiquette : 33 % < seuil du profil (55 %).');
+        $this->assertStringContainsString('Confiance : 33 % · niveau : neutre + ciblé', $log->alert->message, 'Profil v6.1 : 33 % entre 30 et 55 %.');
+        $this->assertStringNotContainsString('ALERTE FORTE', $log->alert->message);
         $this->assertStringContainsString('Pari ciblé retiré : écart +1.55 supérieur à 0.50 (F121-G).', $log->alert->message, 'Motif dans le message Telegram.');
         $this->assertSame([['neutral', 'Over 3.5', 1.62]], $log->alert->options->map(fn ($option): array => [$option->type, $option->line, $option->odds])->all());
     }

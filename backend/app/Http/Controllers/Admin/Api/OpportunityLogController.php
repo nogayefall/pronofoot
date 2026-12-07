@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AlertOption;
 use App\Models\OpportunityLog;
+use App\Rules\ConfidenceTier;
+use App\Services\ScanSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -35,6 +37,7 @@ final class OpportunityLogController extends Controller
             })
             ->latest('evaluated_at');
         $page = $query->paginate(20);
+        $tiers = $this->tierThresholds();
 
         return response()->json([
             'data' => $page->getCollection()->map(fn (OpportunityLog $log): array => [
@@ -47,6 +50,8 @@ final class OpportunityLogController extends Controller
                 'ruleResults' => $log->rule_results ?? [],
                 'filterResults' => $log->filter_results ?? [],
                 'confidence' => $log->confidence,
+                // Profil v6.1 : niveau enregistré avec l’alerte, sinon recalculé avec les seuils actuels (alertes plus anciennes).
+                'confidenceTier' => $this->tier($log->confidence, $tiers),
                 'plancher' => $log->plancher,
                 'suggestedAction' => $log->suggested_action,
                 'outcome' => $log->outcome,
@@ -93,6 +98,30 @@ final class OpportunityLogController extends Controller
         ])->save();
 
         return response()->json(['id' => $opportunityLog->id, 'outcome' => $opportunityLog->outcome]);
+    }
+
+    /**
+     * @return array{0: float, 1: float, 2: float} Seuils neutre, ciblé, alerte forte.
+     */
+    private function tierThresholds(): array
+    {
+        $settings = app(ScanSettings::class)->all();
+        $value = fn (string $key, float $default): float => is_numeric($settings[$key] ?? null) ? (float) $settings[$key] : $default;
+
+        return [$value('rules.neutral_min_confidence', 20.0), $value('rules.targeted_min_confidence', 30.0), $value('rules.strong_alert_min_confidence', 55.0)];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $confidence
+     * @param  array{0: float, 1: float, 2: float}  $tiers
+     */
+    private function tier(?array $confidence, array $tiers): ?string
+    {
+        if (is_string($confidence['tier'] ?? null)) {
+            return $confidence['tier'];
+        }
+
+        return is_numeric($confidence['score'] ?? null) ? ConfidenceTier::of((float) $confidence['score'], ...$tiers) : null;
     }
 
     /**

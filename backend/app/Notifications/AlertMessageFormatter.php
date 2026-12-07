@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Rules\ConfidenceTier;
 use Carbon\CarbonInterface;
 
 /**
@@ -40,6 +41,8 @@ final class AlertMessageFormatter
         bool $vitalityUnavailable = false,
         ?float $confidenceThreshold = null,
         ?string $note = null,
+        ?string $confidenceTier = null,
+        ?float $strongThreshold = null,
     ): string {
         $lines = [
             $this->levelTitle($level).' · valable jusqu’à '.$expiresAt->format('H:i'),
@@ -65,7 +68,11 @@ final class AlertMessageFormatter
                 .' | Tendance : '.$this->trend($trend);
         }
 
-        $lines[] = "Règle : {$rule}".($confidence === null ? '' : ' | Confiance : '.number_format($confidence, 0).' %'.self::confidenceLabel($confidence, $confidenceThreshold));
+        $lines[] = "Règle : {$rule}".($confidence === null ? '' : ' | Confiance : '.number_format($confidence, 0).' %'.($confidenceTier !== null ? ' · niveau : '.(ConfidenceTier::LABELS[$confidenceTier] ?? $confidenceTier) : self::confidenceLabel($confidence, $confidenceThreshold)));
+        // Profil v6.1 : l’alerte forte (score de confiance au-dessus du dernier seuil) est annoncée en tête du message.
+        if ($confidenceTier === ConfidenceTier::STRONG && $confidence !== null) {
+            array_unshift($lines, '>>> ALERTE FORTE · confiance '.number_format($confidence, 0).' %'.($strongThreshold === null ? '' : ' (seuil '.number_format($strongThreshold, 0).' %)').' <<<');
+        }
         if ($note !== null) {
             $lines[] = $note;
         }

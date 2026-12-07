@@ -56,6 +56,7 @@ class RuleSimulationController extends Controller
                 targetedRequiresGapAndConfidence: ($all['rules.targeted_requires_gap_and_confidence'] ?? true) !== false,
                 targetedMinimumConfidence: is_numeric($all['rules.targeted_min_confidence'] ?? null) ? (float) $all['rules.targeted_min_confidence'] : 30.0,
                 neutralMinimumConfidence: is_numeric($all['rules.neutral_min_confidence'] ?? null) ? (float) $all['rules.neutral_min_confidence'] : 20.0,
+                strongAlertMinimumConfidence: is_numeric($all['rules.strong_alert_min_confidence'] ?? null) ? (float) $all['rules.strong_alert_min_confidence'] : 55.0,
             )
             : $configurationFactory->make($profile);
         $result = $ruleEngine->evaluate($input, $configuration);

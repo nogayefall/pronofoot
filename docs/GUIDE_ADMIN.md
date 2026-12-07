@@ -135,7 +135,14 @@ PronoFoot vérifie toujours dans cet ordre et s’arrête à la première condit
 3. **Vitalité** de 40 ou moins → Abstention (match « mort »).
 4. **Forte baisse** de la cote du prochain but (plus de 5 % en deux minutes) → **Alerte Critique**. Après un but, c’est le **verrou** : la première équipe dont la cote baisse d’au moins 5 % depuis la première cote après le but est retenue jusqu’au but suivant ; ses nouvelles baisses sont des « confirmations », une baisse de l’autre équipe est seulement notée (« opposition »).
 
-**Quel pari est proposé ?** Selon le score de confiance de l’alerte : sous **20 %**, aucun pari (abstention) ; de 20 à 30 %, le pari **neutre** seul (« un but de plus ») ; à partir de **30 %**, le pari **ciblé** (prochain but d’une équipe) en plus, si l’écart de l’équipe est d’au plus 0,50 et qu’elle n’a pas reçu de carton rouge. Le pari neutre n’est affiché que si sa cote existe. Les deux seuils se règlent dans Paramètres. Le motif est au Journal et dans Telegram. Chaque alerte indique aussi « confiance élevée » (score d’au moins 55 %, le seuil du profil) ou « confiance faible » ; la page Statistiques compare leurs taux de réussite.
+**Quel pari est proposé ?** Selon le score de confiance de l’alerte : sous **20 %**, aucun pari (abstention) ; de 20 à 30 %, le pari **neutre** seul (« un but de plus ») ; à partir de **30 %**, le pari **ciblé** (prochain but d’une équipe) en plus, si l’écart de l’équipe est d’au plus 0,50 et qu’elle n’a pas reçu de carton rouge. Le pari neutre n’est affiché que si sa cote existe. Les deux seuils se règlent dans Paramètres. Le motif est au Journal et dans Telegram. Chaque alerte indique aussi son **niveau** (profil v6.1) :
+
+- **abstention** (moins de 20 %) ;
+- **neutre seul** (20 à 30 %) ;
+- **neutre + ciblé** (30 à 55 %) ;
+- **alerte forte** (55 % et plus).
+
+L’alerte forte est annoncée en tête du message Telegram et signalée par une pastille dans le Journal. Les trois seuils se règlent dans Paramètres. Une équipe à dix (carton rouge) n’est jamais la cible : ni du pari ciblé, ni du verrou F162-Bis, ni du radar, ni du contre-verrou. Le pari neutre reste proposé. La page Statistiques compare toujours « confiance élevée » et « confiance faible ».
 5. **Hausse** de cette cote, ou tendance pas encore calculable (moins de 2 minutes de cotes depuis le début du suivi) → Abstention.
 6. **Écart négatif** → **Alerte Critique**.
 7. **Écart au-delà de 0,50** → Abstention.

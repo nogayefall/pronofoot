@@ -61,6 +61,7 @@ final class SettingsController extends Controller
         'rules.targeted_requires_gap_and_confidence' => '1',
         'rules.targeted_min_confidence' => '30',
         'rules.neutral_min_confidence' => '20',
+        'rules.strong_alert_min_confidence' => '55',
         'rules.f162_post_goal_drop_percent' => '5',
         'plancher.scan_depart_enabled' => '1',
         'plancher.depart_minute_from' => '3',
@@ -244,7 +245,7 @@ final class SettingsController extends Controller
         }
 
         $number = (float) $value;
-        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence', 'plancher_plus.ceiling_validated_percent', 'radar.high_percent', 'radar.critical_percent', 'radar.very_strong_percent', 'radar.step_percent'], true)
+        if (in_array($setting->key, ['rules.minimum_vitality', 'rules.minimum_convergence_score', 'rules.targeted_min_confidence', 'rules.neutral_min_confidence', 'rules.strong_alert_min_confidence', 'plancher_plus.ceiling_validated_percent', 'radar.high_percent', 'radar.critical_percent', 'radar.very_strong_percent', 'radar.step_percent'], true)
             && $number > 100) {
             throw new InvalidArgumentException('La valeur ne peut pas dépasser 100.');
         }

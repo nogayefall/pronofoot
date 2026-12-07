@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -447,4 +447,12 @@ test('radar F122 bilan and journal rows (profil v6, section 7)', () => {
   assert.equal(row.gap, '+1,20')
   assert.equal(row.pressure, 'de son côté')
   assert.deepEqual(radarSignalRows({}), [])
+})
+
+test('confidenceSummary names the v6.1 tier when it is known', () => {
+  assert.equal(confidenceSummary({ score: 62, threshold: 55 }, 'alerte_forte').replace(/\s/g, ' '), '62,0 % · alerte forte')
+  assert.equal(confidenceSummary({ score: 35, tier: 'neutre_cible' }).replace(/\s/g, ' '), '35,0 % · neutre + ciblé')
+  assert.equal(confidenceSummary({ score: 25 }, 'neutre_seul').replace(/\s/g, ' '), '25,0 % · neutre seul')
+  assert.deepEqual(Object.keys(CONFIDENCE_TIERS), ['abstention', 'neutre_seul', 'neutre_cible', 'alerte_forte'])
+  assert.equal(CONFIDENCE_TIERS.alerte_forte.tone, 'critical')
 })

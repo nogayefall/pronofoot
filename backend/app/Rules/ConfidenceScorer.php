@@ -28,7 +28,7 @@ final class ConfidenceScorer
 
     /**
      * @param  array{home?: float|null, away?: float|null}  $changes  Tendance de la cote du prochain but de chaque équipe (%).
-     * @return array{score: float|null, threshold: float, passes: bool|null, reason: string|null, rules: array<string, array{score: float, weight: float, contribution: float, detail: string, toConfirm: bool}>}
+     * @return array{score: float|null, threshold: float, passes: bool|null, reason: string|null, tier: string|null, tiers: array{neutral: float, targeted: float, strong: float}, rules: array<string, array{score: float, weight: float, contribution: float, detail: string, toConfirm: bool}>}
      */
     public function evaluate(RuleInput $input, RuleConfiguration $configuration, array $changes): array
     {
@@ -74,6 +74,9 @@ final class ConfidenceScorer
             'threshold' => $configuration->minimumConvergenceScore,
             'passes' => $score === null ? null : $score > $configuration->minimumConvergenceScore,
             'reason' => $reason,
+            // Profil v6.1 : niveau d’après le score (abstention, neutre seul, neutre + ciblé, alerte forte) et ses seuils.
+            'tier' => ConfidenceTier::forConfiguration($score, $configuration),
+            'tiers' => ['neutral' => $configuration->neutralMinimumConfidence, 'targeted' => $configuration->targetedMinimumConfidence, 'strong' => $configuration->strongAlertMinimumConfidence],
             'rules' => $rules,
         ];
     }

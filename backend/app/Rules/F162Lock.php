@@ -14,6 +14,9 @@ namespace App\Rules;
  *    jamais un remplacement. Sinon : stable.
  *
  * Seules la première suggestion et les confirmations donnent un signal F162-Bis (pour l’équipe verrouillée).
+ *
+ * Carton rouge (profil v6.1) : une équipe à dix n’est jamais verrouillée. Sa baisse ne compte pas pour la première
+ * suggestion, et un verrou posé sur elle est levé dès que le carton est connu (l’autre équipe peut alors être verrouillée).
  */
 final class F162Lock
 {
@@ -31,22 +34,29 @@ final class F162Lock
      * @param  array{locked?: string|null, confirmations?: int, low?: float|null}|null  $state  État après la lecture précédente.
      * @param  array{home: float|null, away: float|null}  $changes  Variation (%) de chaque équipe depuis la base.
      * @param  array{home: float|null, away: float|null}  $odds  Cote « prochain but » actuelle de chaque équipe.
+     * @param  list<string>  $excluded  Équipes à dix (carton rouge) : jamais verrouillées.
      * @return array{state: array{locked: string|null, confirmations: int, low: float|null}, status: string, signal: string|null, label: string}
      */
-    public static function read(?array $state, array $changes, array $odds, float $dropPercent = 5.0): array
+    public static function read(?array $state, array $changes, array $odds, float $dropPercent = 5.0, array $excluded = []): array
     {
         $locked = $state['locked'] ?? null;
         $confirmations = (int) ($state['confirmations'] ?? 0);
         $low = $state['low'] ?? null;
-        $drop = fn (string $side): bool => is_numeric($changes[$side] ?? null) && (float) $changes[$side] <= -$dropPercent;
+        $released = null;
+        if ($locked !== null && in_array($locked, $excluded, true)) {
+            $released = $locked;
+            [$locked, $confirmations, $low] = [null, 0, null];
+        }
+        $drop = fn (string $side): bool => ! in_array($side, $excluded, true) && is_numeric($changes[$side] ?? null) && (float) $changes[$side] <= -$dropPercent;
         $percent = fn (string $side): string => SideOutcome::signed((float) $changes[$side], 1, true).' %';
         $name = fn (string $side): string => $side === SideOutcome::HOME ? 'domicile' : 'extérieur';
 
         if ($locked === null) {
+            $prefix = $released === null ? '' : 'verrou levé ('.$name($released).' à dix, carton rouge) ; ';
             $home = $drop(SideOutcome::HOME);
             $away = $drop(SideOutcome::AWAY);
             if (! $home && ! $away) {
-                return self::result(null, 0, null, self::ABSTENTION, null, 'aucune baisse d’au moins '.self::number($dropPercent).' % depuis la première cote après le but');
+                return self::result(null, 0, null, self::ABSTENTION, null, $prefix.'aucune baisse d’au moins '.self::number($dropPercent).' % depuis la première cote après le but'.($excluded === [] ? '' : ' (équipe à dix exclue)'));
             }
 
             if ($home && $away && (float) $changes['home'] === (float) $changes['away']) {
@@ -59,7 +69,7 @@ final class F162Lock
                 default => SideOutcome::AWAY,
             };
 
-            return self::result($side, 0, self::odds($odds[$side] ?? null), self::FIRST_SUGGESTION, $side, "première suggestion : {$name($side)} ({$percent($side)}), verrouillée jusqu’au but suivant");
+            return self::result($side, 0, self::odds($odds[$side] ?? null), self::FIRST_SUGGESTION, $side, $prefix."première suggestion : {$name($side)} ({$percent($side)}), verrouillée jusqu’au but suivant");
         }
 
         $other = $locked === SideOutcome::HOME ? SideOutcome::AWAY : SideOutcome::HOME;

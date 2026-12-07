@@ -85,6 +85,62 @@ Autres points à confirmer :
 - **Tendance après un but** : voir la section « Gestion des cotes après un but (complément 4) ». La baisse mécanique de −26 % constatée en réel (2-0 de 9.60 avant le but à 7.10 après) ne compte plus : seules les cotes prises après le but servent.
 - **Journal « pas de scan » (à confirmer)** : une seule ligne quand un match passe en « pas de scan » (écart supérieur à 2.00), et une autre quand il en sort ; rien entre les deux.
 
+## Profil V11.9 v6.1 (7 décembre 2026)
+
+Source : `docs/PRONOFOOT_Formules_profil_V11-9_v6_1.pdf`.
+
+**Quatre niveaux du score de confiance.** Ils sont affichés dans le Journal (une pastille) et dans Telegram :
+
+| Niveau | Score de confiance | Paramètre |
+|---|---|---|
+| Abstention | moins de 20 % | `rules.neutral_min_confidence` = 20 |
+| Neutre seul | 20 à 30 % | `rules.targeted_min_confidence` = 30 |
+| Neutre + ciblé | 30 à 55 % | |
+| Alerte forte | 55 % et plus | `rules.strong_alert_min_confidence` = 55 (nouveau) |
+
+- Les bornes basses sont incluses.
+- Une alerte forte est annoncée en première ligne du message : « >>> ALERTE FORTE · confiance 69 % (seuil 55 %) <<< ».
+- Le niveau est enregistré avec chaque nouvelle alerte. Pour les alertes plus anciennes, le Journal le recalcule avec les seuils actuels.
+- Le niveau ne change pas les options proposées. Une alerte forte dont le pari ciblé est retiré (carton rouge, F121-K, écart F121-G) l'indique avec son motif.
+- L'étiquette « confiance élevée / faible » (seuil du profil) reste dans Statistiques.
+
+**Carton rouge étendu.** Une équipe à dix n'est jamais la cible ; le pari neutre reste proposé.
+
+| Cas | Avant le 7 décembre | Depuis |
+|---|---|---|
+| Pari ciblé | Déjà couvert : retiré si l'équipe désignée a un carton rouge, neutre seul | Inchangé |
+| Deux équipes à dix | Déjà couvert dans les faits : toute équipe désignée a un rouge, donc ciblé retiré | Inchangé, test ajouté |
+| Verrou F162-Bis | Pouvait verrouiller une équipe à dix (le ciblé était ensuite retiré) | Jamais posé sur une équipe à dix. Sa baisse ne compte pas. Un verrou déjà posé est levé dès que le carton est connu (« verrou levé ») ; l'autre équipe peut alors être verrouillée. |
+| Radar F122 (signal, renfort) | Non couvert | Aucun signal radar pour une équipe à dix |
+| Contre-verrou | Non couvert : une équipe à dix pouvait retirer l'équipe verrouillée | Une équipe à dix n'est jamais contre-verrou |
+
+Si une seule équipe est à dix et que les deux équipes donnent un signal, l'alerte reste « neutre seul ». L'équipe à onze n'est pas désignée à la place.
+
+Délai du carton rouge : il est lu dans les événements de la liste des matchs en direct, à chaque passage (30 à 80 s).
+
+**Analyse demandée (point 2b du document), 7 décembre 2026.**
+
+Périmètre :
+- 842 alertes avec score de confiance, du 22 novembre au 7 décembre 2026, sur 138 matchs ;
+- options réglées : résultats automatiques et corrigés à la main réunis ;
+- avant / après 60' : selon la minute de l'alerte ;
+- gain net à mise 1 : (cote − 1) si gagné, −1 si perdu.
+
+| Tranche | Alertes | Matchs | Ciblé : taux (n) | Ciblé avant / après 60' | Neutre : taux (n) | Neutre avant / après 60' | Neutre : cote moyenne (n avec cote) | Neutre : gain net (ROI) |
+|---|---|---|---|---|---|---|---|---|
+| 0–20 | 62 | 35 | 51,2 % (41) | 56,3 % (32) / 33,3 % (9) | 69,6 % (46) | 77,8 % (36) / 40,0 % (10) | 1,33 (12) | −4,18 (−34,8 %) |
+| 20–30 | 83 | 54 | 44,7 % (47) | 42,5 % (40) / 57,1 % (7) | 80,5 % (82) | 81,3 % (64) / 77,8 % (18) | 1,29 (44) | +0,34 (+0,8 %) |
+| 30–40 | 225 | 101 | 54,7 % (137) | 55,2 % (116) / 52,4 % (21) | 88,5 % (156) | 90,6 % (138) / 72,2 % (18) | 1,20 (75) | +4,12 (+5,5 %) |
+| 40–55 | 238 | 98 | 53,8 % (182) | 54,4 % (160) / 50,0 % (22) | 87,5 % (168) | 89,3 % (149) / 73,7 % (19) | 1,21 (81) | +0,80 (+1,0 %) |
+| **55 et plus** | **234** | **86** | **51,7 % (151)** | **49,3 % (138) / 76,9 % (13)** | **91,9 % (173)** | **92,5 % (160) / 84,6 % (13)** | **1,11 (76)** | **+6,94 (+9,1 %)** |
+| Toutes | 842 | 138 | 52,5 % (558) | 52,3 % (486) / 54,2 % (72) | 86,7 % (625) | 88,8 % (547) / 71,8 % (78) | 1,20 (288) | +8,02 (+2,8 %) |
+
+Limites :
+- **Gain du ciblé non calculable à la cote réelle.** La cote enregistrée est celle du **score exact** suivant (en moyenne 4,4 à 4,9), alors que le pari est réglé comme « prochain but de l'équipe », un autre marché à une cote plus basse que PronoFoot ne lit pas. Un gain calculé avec la cote du score exact (environ +144 %) serait faux.
+- **Les alertes ne sont pas indépendantes** : 234 alertes à 55 % et plus viennent de 86 matchs, soit 2,7 par match.
+- **La cote du neutre** n'est connue que pour 288 options sur 625.
+- **Après 60'**, les effectifs sont petits (13 en tranche 55 et plus).
+
 ## Formules du profil V11.9 v6 (3 décembre 2026)
 
 Source : `PRONOFOOT_Formules_profil_V11-9_v6.pdf`. Décisions du client : seuils du pari neutre et du pari ciblé inchangés (20 % / 30 %, la section 1 « 55 % » n’est pas appliquée) ; « minutes restantes » passe de 10 à 5 minutes.

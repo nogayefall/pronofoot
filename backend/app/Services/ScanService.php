@@ -984,6 +984,16 @@ class ScanService
      * @param  array<string, int|float|bool|array|string|null>  $settings
      * @return array{status: string, signal: string|null, label: string, locked: string|null}|null
      */
+    /**
+     * Équipes à dix (au moins un carton rouge dans les événements du flux) : jamais la cible (profil v6.1).
+     *
+     * @return list<string>
+     */
+    private function sidesWithRedCard(FootballMatch $footballMatch): array
+    {
+        return array_values(array_filter(['home', 'away'], fn (string $side): bool => (int) ($footballMatch->redCards[$side] ?? 0) > 0));
+    }
+
     private function f162LockReading(TrackedMatch $trackedMatch, MatchSnapshot $snapshot, FootballMatch $footballMatch, OddsMatch $oddsMatch, array $sideKeys, array $settings, CarbonImmutable $now): ?array
     {
         if ($trackedMatch->last_goal_detected_at === null) {
@@ -1010,7 +1020,8 @@ class ScanService
         $score = $footballMatch->homeScore.'-'.$footballMatch->awayScore;
         $state = is_array($trackedMatch->f162_lock) && ($trackedMatch->f162_lock['score'] ?? null) === $score ? $trackedMatch->f162_lock : null;
         $threshold = is_numeric($settings['rules.f162_post_goal_drop_percent'] ?? null) ? (float) $settings['rules.f162_post_goal_drop_percent'] : 5.0;
-        $reading = F162Lock::read($state, $changes, $odds, $threshold);
+        // Profil v6.1 : une équipe à dix (carton rouge) n’est jamais verrouillée.
+        $reading = F162Lock::read($state, $changes, $odds, $threshold, $this->sidesWithRedCard($footballMatch));
         $trackedMatch->forceFill([
             'f162_lock' => [...$reading['state'], 'score' => $score],
             ...($referencesChanged ? ['post_goal_references' => $references] : []),
@@ -1548,7 +1559,7 @@ class ScanService
         }
 
         $pressureSide = PressureRadar::pressureSide($pressure);
-        $roles = PressureRadar::roles(is_string($f162Lock['locked'] ?? null) ? $f162Lock['locked'] : null, $readings, $pressureSide);
+        $roles = PressureRadar::roles(is_string($f162Lock['locked'] ?? null) ? $f162Lock['locked'] : null, $readings, $pressureSide, $this->sidesWithRedCard($footballMatch));
         foreach ($readings as $side => $reading) {
             if ($reading === null) {
                 continue;
@@ -2063,6 +2074,8 @@ class ScanService
             confidence: $result->convergenceScore,
             confidenceThreshold: is_numeric($result->confidence['threshold'] ?? null) ? (float) $result->confidence['threshold'] : null,
             note: $this->withheldNote($result),
+            confidenceTier: is_string($result->confidence['tier'] ?? null) ? $result->confidence['tier'] : null,
+            strongThreshold: is_numeric($result->confidence['tiers']['strong'] ?? null) ? (float) $result->confidence['tiers']['strong'] : null,
             options: $result->options,
             vitalityUnavailable: $trackedMatch->statistics_available === false,
         );

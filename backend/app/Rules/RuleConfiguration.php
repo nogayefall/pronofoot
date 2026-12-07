@@ -65,6 +65,7 @@ final readonly class RuleConfiguration
      *                                     neutre reste proposé. Désactivé dans cette classe pure, activé par défaut par la fabrique.
      * @param  float  $crossGapTrapMinimum  F121-K : écart croisé |cote prochain but domicile − cote prochain but extérieur| (1.00).
      * @param  bool  $radarAlerts  F122 (profil v6) : le radar agit sur les alertes (signal, rôle après un verrou, écart > 0.50).
+     * @param  float  $strongAlertMinimumConfidence  Profil v6.1 : score de confiance à partir duquel l’alerte est « alerte forte » (55 %, inclus).
      */
     public function __construct(
         public array $activeRules = self::DEFINED_RULES,
@@ -94,6 +95,7 @@ final readonly class RuleConfiguration
         public bool $crossGapTrapEnabled = false,
         public float $crossGapTrapMinimum = 1.0,
         public bool $radarAlerts = false,
+        public float $strongAlertMinimumConfidence = 55.0,
     ) {
         foreach ([
             'maximumDirectionalGap' => $maximumDirectionalGap,

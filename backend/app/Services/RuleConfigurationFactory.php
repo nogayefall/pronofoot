@@ -57,6 +57,7 @@ final class RuleConfigurationFactory
             crossGapTrapEnabled: ($settings['rules.f121k_enabled'] ?? true) !== false,
             crossGapTrapMinimum: is_numeric($settings['rules.f121k_cross_gap_min'] ?? null) ? (float) $settings['rules.f121k_cross_gap_min'] : 1.0,
             radarAlerts: ($settings['radar.enabled'] ?? false) === true && ($settings['radar.alerts_enabled'] ?? false) === true,
+            strongAlertMinimumConfidence: is_numeric($settings['rules.strong_alert_min_confidence'] ?? null) ? (float) $settings['rules.strong_alert_min_confidence'] : 55.0,
         );
     }
 

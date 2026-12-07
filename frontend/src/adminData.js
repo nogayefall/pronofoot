@@ -697,10 +697,22 @@ export function confidenceStatisticsRows(statistics) {
 export const CONFIDENCE_RULES = ['F121-E1', 'F121-C', 'F162-Bis', 'F121-D', 'F121-E2', 'F121-C.2']
 
 /** Score de confiance automatique (V12) : libellé court, ou null si l’évaluation n’en a pas. */
-export function confidenceSummary(confidence) {
+/**
+ * Profil v6.1 : les 4 niveaux du score de confiance (seuils réglables : 20, 30 et 55 % aujourd’hui).
+ */
+export const CONFIDENCE_TIERS = {
+  abstention: { label: 'Abstention', tone: 'dead' },
+  neutre_seul: { label: 'Neutre seul', tone: 'neutral' },
+  neutre_cible: { label: 'Neutre + ciblé', tone: 'high' },
+  alerte_forte: { label: 'Alerte forte', tone: 'critical' },
+}
+
+export function confidenceSummary(confidence, tier = null) {
   if (!confidence) return null
   if (confidence.score === null || confidence.score === undefined) return 'Non calculé'
   const format = (value) => Number(value).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const tierInfo = CONFIDENCE_TIERS[tier ?? confidence.tier]
+  if (tierInfo) return `${format(confidence.score)} % · ${tierInfo.label.toLowerCase()}`
   if (confidence.threshold === undefined || confidence.threshold === null) return `${format(confidence.score)} %`
   const level = Number(confidence.score) >= Number(confidence.threshold) ? 'confiance élevée' : 'confiance faible'
   return `${format(confidence.score)} % · ${level} (seuil ${format(confidence.threshold)} %)`
