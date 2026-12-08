@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AlertOption;
 use App\Models\OpportunityLog;
 use App\Rules\ConfidenceTier;
+use App\Services\CoverageService;
 use App\Services\ScanSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ final class OpportunityLogController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $query = OpportunityLog::query()
-            ->with(['trackedMatch:id,home_team,away_team', 'matchSnapshot:id,minute,home_score,away_score', 'alert:id,opportunity_log_id,channel,status,expires_at,fallback_used', 'alert.options'])
+            ->with(['trackedMatch:id,home_team,away_team', 'matchSnapshot:id,minute,home_score,away_score', 'alert:id,opportunity_log_id,channel,status,expires_at,fallback_used', 'alert.options', 'coverage'])
             ->when(isset($validated['date_from']), fn ($query) => $query->whereDate('evaluated_at', '>=', $validated['date_from']))
             ->when(isset($validated['date_to']), fn ($query) => $query->whereDate('evaluated_at', '<=', $validated['date_to']))
             ->when(isset($validated['match_id']), fn ($query) => $query->where('tracked_match_id', $validated['match_id']))
@@ -63,6 +64,8 @@ final class OpportunityLogController extends Controller
                 'score' => $log->matchSnapshot === null
                     ? null
                     : $log->matchSnapshot->home_score.'-'.$log->matchSnapshot->away_score,
+                // Couverture proposée à ce relevé (document v2) : mode, cotes, mises, résultat et gain net réel.
+                'coverage' => $log->coverage === null ? null : CoverageService::serialize($log->coverage),
                 'alert' => $log->alert === null ? null : [
                     'status' => $log->alert->status,
                     'channel' => $log->alert->channel,
@@ -153,6 +156,11 @@ final class OpportunityLogController extends Controller
 
         if ($alertOption->position === 1 && isset($validated['outcome'])) {
             $alertOption->alert?->opportunityLog?->forceFill(['outcome' => $validated['outcome'] === 'pending' ? null : $validated['outcome']])->save();
+        }
+
+        // Couverture prochain but : son résultat suit celui, corrigé, de l’option ciblée (match terminé).
+        if ($alertOption->type === 'targeted' && isset($validated['outcome']) && $alertOption->alert !== null) {
+            app(CoverageService::class)->resyncAlert($alertOption->alert);
         }
 
         return response()->json(['option' => $this->serializeOption($alertOption)]);

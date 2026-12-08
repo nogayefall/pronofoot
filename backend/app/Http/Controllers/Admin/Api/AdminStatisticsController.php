@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
+use App\Models\BetCoverage;
 use App\Models\OpportunityLog;
 use App\Services\ApiRequestCounter;
 use App\Services\RadarBilan;
@@ -97,6 +98,19 @@ final class AdminStatisticsController extends Controller
 
                 return $rows;
             })(),
+            // Couverture (document v2) : par type, résultats (case gagnante, aucun but, score hors liste) et gain net réel.
+            'coverage' => (function () use ($validated): array {
+                $coverages = BetCoverage::query()
+                    ->when(isset($validated['date_from']), fn ($query) => $query->whereDate('created_at', '>=', $validated['date_from']))
+                    ->when(isset($validated['date_to']), fn ($query) => $query->whereDate('created_at', '<=', $validated['date_to']))
+                    ->get(['kind', 'budget', 'decision', 'outcome', 'winning_leg', 'net_result']);
+                $rows = ['toutes' => $this->coverageBlock($coverages)];
+                foreach (BetCoverage::KINDS as $kind) {
+                    $rows[$kind] = $this->coverageBlock($coverages->where('kind', $kind));
+                }
+
+                return $rows;
+            })(),
             'refusalsByFilter' => $refusals,
             'apiRequests' => app(ApiRequestCounter::class)->days($validated['date_from'] ?? null, $validated['date_to'] ?? null),
             // Radar F122 (profil v6, section 7) : bilan par groupe et derniers signaux (journal du radar).
@@ -129,6 +143,35 @@ final class AdminStatisticsController extends Controller
                 'lost' => $played->where('outcome', 'lost')->count(),
                 'successRatePercent' => $this->rate($played),
             ],
+        ];
+    }
+
+    /**
+     * Couvertures d’un type : proposées, jouées, résultats et gain net réel (FCFA) sur toutes les couvertures réglées et
+     * sur les seules jouées ; ROI = gain net ÷ budget engagé.
+     *
+     * @return array<string, int|float|null>
+     */
+    private function coverageBlock($coverages): array
+    {
+        $settled = $coverages->whereIn('outcome', ['won', 'lost']);
+        $played = $settled->where('decision', 'played');
+        $roi = fn ($items): ?float => $items->sum('budget') > 0 ? round($items->sum('net_result') / $items->sum('budget') * 100, 1) : null;
+
+        return [
+            'proposed' => $coverages->count(),
+            'played' => $coverages->where('decision', 'played')->count(),
+            'ignored' => $coverages->where('decision', 'ignored')->count(),
+            'won' => $settled->where('outcome', 'won')->count(),
+            'noGoal' => $settled->where('winning_leg', 'aucun_but')->count(),
+            'outsideList' => $settled->where('winning_leg', 'hors_liste')->count(),
+            'cancelled' => $coverages->where('outcome', 'cancelled')->count(),
+            'pending' => $coverages->where('outcome', 'pending')->count(),
+            'successRatePercent' => $settled->isEmpty() ? null : round($settled->where('outcome', 'won')->count() / $settled->count() * 100, 1),
+            'net' => (int) $settled->sum('net_result'),
+            'roiPercent' => $roi($settled),
+            'netPlayed' => (int) $played->sum('net_result'),
+            'roiPlayedPercent' => $roi($played),
         ];
     }
 

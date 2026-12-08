@@ -7,6 +7,7 @@ use App\Jobs\SendAlertNotification;
 use App\Jobs\SendQuotaNotification;
 use App\Logging\SecretRedactor;
 use App\Models\Alert;
+use App\Models\BetCoverage;
 use App\Models\F162Reading;
 use App\Models\MatchSnapshot;
 use App\Models\OpportunityLog;
@@ -495,6 +496,8 @@ class ScanService
                 $pressure = $withoutStatistics ? null : $this->lastTenMinutesPressure($trackedMatch, $snapshot, $footballMatch->minute);
                 // Radar F122 (profil v6) : lecture et journal de chaque équipe, si le radar est actif (hors mi-temps).
                 $radar = $halftime ? null : $this->radarReading($trackedMatch, $snapshot, $footballMatch, $oddsMatch, $sideKeys, $f162Lock, $pressure, $settingValues, $now);
+                // Couverture de fin de match (document v2) : buts marqués = plafond Plancher+ − 1.
+                $this->ceilingCoverage($trackedMatch, $snapshot, $footballMatch, $oddsMatch);
                 $result = $this->ruleEngine->evaluate(
                     new RuleInput(
                         homeScore: $footballMatch->homeScore,
@@ -931,6 +934,16 @@ class ScanService
             ]);
         }
 
+        // Couvertures du match (document v2) : case gagnante, aucun but ou score hors liste, gain net réel.
+        try {
+            app(CoverageService::class)->settleMatch($trackedMatch, $cancelled, $finalScore, $now);
+        } catch (Throwable $exception) {
+            Log::error('Résultat des couvertures impossible ; le scan continue.', [
+                'tracked_match_id' => $trackedMatch->id,
+                'error' => SecretRedactor::fromEnvironment()->redact($exception->getMessage()),
+            ]);
+        }
+
         $expired = $alerts->count();
         $this->recordOpportunity(
             $trackedMatch,
@@ -1199,6 +1212,57 @@ class ScanService
      * par le pilote), jamais à chaque relevé. Marché indisponible : l’option reste « cote non disponible ».
      */
     /**
+     * Couverture (document v2) : alerte ciblée avec marché « prochain but » (cas normal), ou F121-D (fin de match :
+     * scores exacts du total buts + 1). Une erreur n’empêche jamais l’alerte.
+     */
+    private function createCoverage(Alert $alert, EngineResult $result, TrackedMatch $trackedMatch, MatchSnapshot $snapshot, FootballMatch $footballMatch): void
+    {
+        if ($footballMatch->homeScore === null || $footballMatch->awayScore === null) {
+            return;
+        }
+
+        try {
+            $coverages = app(CoverageService::class);
+            $targeted = collect($result->options)->first(fn (array $option): bool => ($option['type'] ?? null) === 'targeted');
+            if ($targeted !== null) {
+                $coverages->forTargetedAlert($alert, $trackedMatch, $snapshot, (string) ($targeted['side'] ?? ''), is_array($targeted['nextGoalMarket'] ?? null) ? $targeted['nextGoalMarket'] : null, $footballMatch->homeScore, $footballMatch->awayScore, $footballMatch->minute);
+            } elseif ($result->decisiveRule === 'F121-D') {
+                $goals = $footballMatch->homeScore + $footballMatch->awayScore;
+                $coverages->forScores('scores_fin', $trackedMatch, $alert->opportunityLog, $alert, $snapshot, is_array($snapshot->exact_score_odds) ? $snapshot->exact_score_odds : [], $goals + 1, $footballMatch->homeScore, $footballMatch->awayScore, $footballMatch->minute);
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Couverture non créée ; l’alerte part quand même.', ['alert_id' => $alert->id, 'error' => class_basename($exception)]);
+        }
+    }
+
+    /**
+     * Couverture de fin de match par le plafond (document v2, point ouvert 3) : buts marqués = plafond Plancher+ − 1 →
+     * scores exacts du total suivant. Une seule fois par match et par total.
+     */
+    private function ceilingCoverage(TrackedMatch $trackedMatch, MatchSnapshot $snapshot, FootballMatch $footballMatch, OddsMatch $oddsMatch): void
+    {
+        $ceiling = is_array($trackedMatch->plancher_plus) ? ($trackedMatch->plancher_plus['ceiling'] ?? null) : null;
+        if (! is_int($ceiling) || $footballMatch->homeScore === null || $footballMatch->awayScore === null
+            || $footballMatch->homeScore + $footballMatch->awayScore !== $ceiling - 1) {
+            return;
+        }
+
+        try {
+            $coverages = app(CoverageService::class);
+            if (! $coverages->settings()['endOfMatch'] || BetCoverage::query()->where('tracked_match_id', $trackedMatch->id)->where('kind', 'scores_fin')->where('total', $ceiling)->exists()) {
+                return;
+            }
+
+            $log = $this->recordOpportunity($trackedMatch, $snapshot, null, 'evaluation', 'no_alert', "Couverture de fin de match : {$footballMatch->homeScore}-{$footballMatch->awayScore}, plafond Plancher+ {$ceiling} presque atteint (scores exacts de total {$ceiling}).", CarbonImmutable::now(), 'Couverture');
+            if ($coverages->forScores('scores_fin', $trackedMatch, $log, null, $snapshot, $oddsMatch->exactScoreOdds, $ceiling, $footballMatch->homeScore, $footballMatch->awayScore, $footballMatch->minute) === null) {
+                $log->forceFill(['reason' => "Couverture de fin de match non proposée : moins de 2 scores de total {$ceiling} à 8.00 ou moins."])->save();
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Couverture de fin de match non créée.', ['tracked_match_id' => $trackedMatch->id, 'error' => class_basename($exception)]);
+        }
+    }
+
+    /**
      * Pari ciblé : cote du marché « prochain but » de l’équipe désignée (rang du but = buts marqués + 1), une requête
      * à la création de l’alerte. Sans marché, l’alerte part quand même ; la cote du score exact reste dans odds.
      */
@@ -1222,6 +1286,8 @@ class ScanService
 
         $options = $result->options;
         $options[$index]['nextGoalOdds'] = $value;
+        // Relevé complet du marché (équipe 1, équipe 2, « Pas de but ») pour la couverture, dans la même requête.
+        $options[$index]['nextGoalMarket'] = $odds;
 
         return new EngineResult(
             $result->shouldAlert,
@@ -2010,6 +2076,7 @@ class ScanService
                 'expires_at' => $expiresAt,
             ]);
             $this->createAlertOptions($alert, $result, $trackedMatch);
+            $this->createCoverage($alert, $result, $trackedMatch, $snapshot, $footballMatch);
             DB::afterCommit(fn () => SendAlertNotification::dispatch($alert->id));
 
             return 1;

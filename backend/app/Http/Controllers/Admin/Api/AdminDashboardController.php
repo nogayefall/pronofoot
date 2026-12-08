@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\AlertOption;
+use App\Models\BetCoverage;
 use App\Models\Setting;
 use App\Models\TrackedMatch;
 use App\Rules\ConfidenceTier;
+use App\Services\CoverageService;
 use App\Services\ScanSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -49,7 +51,7 @@ final class AdminDashboardController extends Controller
         $alerts = Alert::query()
             ->whereIn('status', ['queued', 'sent'])
             ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', $now))
-            ->with(['opportunityLog.trackedMatch', 'opportunityLog.matchSnapshot', 'options'])
+            ->with(['opportunityLog.trackedMatch', 'opportunityLog.matchSnapshot', 'options', 'coverage'])
             ->orderBy('expires_at')
             ->get()
             ->map(function (Alert $alert) use ($tierThresholds): array {
@@ -91,8 +93,27 @@ final class AdminDashboardController extends Controller
                     // Pari neutre retiré par le scan (ligne déjà posée ou acquise, cote absente) : motif du Journal.
                     'neutralNote' => preg_match('/Pari neutre (Over \d+(?:\.\d+)?) non affiché : (.+?)\.(?:\s|$)/u', (string) $log?->reason, $note) === 1 ? "{$note[1]} non proposé : {$note[2]}" : null,
                     'withheldNote' => preg_match('/Pari ciblé retiré : (.+?)\.(?:\s|$)/u', (string) $log?->reason, $withheld) === 1 ? $withheld[1] : null,
+                    // Couverture (document v2) proposée avec cette alerte, s’il y en a une.
+                    'coverage' => $alert->coverage === null ? null : CoverageService::serialize($alert->coverage),
                 ];
             });
+
+        // Couvertures sans alerte active (mi-temps 0-0, fin de match par le plafond) : encore à décider, proposées depuis
+        // moins de la durée d’une alerte.
+        $window = $now->subMinutes(max(1, (int) ($settings['alerts.expiration_minutes'] ?? 15)));
+        $pendingCoverages = BetCoverage::query()
+            ->where('decision', 'unset')
+            ->where('outcome', 'pending')
+            ->where('created_at', '>', $window)
+            ->where(fn ($query) => $query->whereNull('alert_id')->orWhereNotIn('alert_id', $alerts->pluck('id')->all()))
+            ->with('trackedMatch:id,home_team,away_team')
+            ->latest('id')
+            ->get()
+            ->map(fn (BetCoverage $coverage): array => [
+                ...CoverageService::serialize($coverage),
+                'match' => $coverage->trackedMatch === null ? null : $coverage->trackedMatch->home_team.' - '.$coverage->trackedMatch->away_team,
+            ])
+            ->values();
 
         $lastPassAt = Cache::get('pronofoot.scan.last_pass_at');
         $scanRunning = Cache::get('pronofoot.scan.running', false);
@@ -107,6 +128,7 @@ final class AdminDashboardController extends Controller
             ],
             'trackedMatches' => $matches,
             'activeAlerts' => $alerts,
+            'pendingCoverages' => $pendingCoverages,
             'quotaMode' => Cache::get('pronofoot.quota.mode', 'normal'),
             'scanMode' => [
                 'mode' => Setting::query()->where('key', 'scan.auto_mode')->value('value') === '0' ? 'manual' : 'auto',

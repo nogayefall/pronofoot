@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS, targetedRealGainRows, alertCards, alertOptionBoxes } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS, targetedRealGainRows, alertCards, alertOptionBoxes, coverageView, coverageStatisticsRows } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -500,4 +500,31 @@ test('alertOptionBoxes formats targeted and neutral options alike and explains a
   const both = alertOptionBoxes({ ...alert, options: [...alert.options, { id: 2, type: 'neutral', line: 'Over 3.5', odds: 1.125 }] })
   assert.equal(both.length, 2)
   assert.deepEqual([both[1].title, both[1].odds], ['Un but de plus · Over 3.5', [{ label: 'Cote', value: '1.13' }]])
+})
+
+test('coverageView shows each case, always the loss line, the threshold and the real result', () => {
+  const coverage = { kind: 'prochain_but', kindLabel: 'Prochain but', mode: 'equilibre', budget: 10000, total: null, minute: 53, score: '0-0', noGoalOdds: 3.72, noGoalPercent: 27, thresholdPercent: 81, lossIfNone: -10000, outcome: 'pending', winningLeg: null, netResult: null, legs: [
+    { key: 'home', label: 'Al Hilal', odds: 1.575, stake: 7800, netIfWins: 2285, chosen: true },
+    { key: 'away', label: 'Al Ain', odds: 5.65, stake: 2200, netIfWins: 2430, chosen: false },
+  ] }
+  const view = coverageView(coverage)
+
+  assert.deepEqual(view.legs[0], { key: 'home', label: 'Al Hilal (équipe choisie)', odds: '1.575', stake: '7 800 F', net: '+2 285 F' })
+  assert.equal(view.lossLine, 'Pas de but (cote 3.72, ~27 %) → perte de 10 000 F')
+  assert.equal(view.threshold, 'Seuil d’équilibre : une case doit gagner dans plus de 81 % des cas.')
+  assert.deepEqual([view.mode, view.result, view.context], ['mode équilibré', null, '53’ · 0-0'])
+  assert.equal(JSON.stringify(view).includes('garanti'), false)
+  assert.equal(JSON.stringify(view).includes('sûr'), false)
+
+  const lost = coverageView({ ...coverage, kind: 'scores_fin', kindLabel: 'Scores, fin de match', total: 5, outcome: 'lost', winningLeg: 'hors_liste', netResult: -10000, legs: [{ key: '2-3', label: '2-3', odds: 4, stake: 5800, netIfWins: 13200 }] })
+  assert.deepEqual([lost.title, lost.lossLine, lost.result, lost.legs[0].label], ['Couverture · Scores, fin de match (total 5)', 'Score final hors de ces cases → perte de 10 000 F', 'Résultat : score hors liste · gain net réel −10 000 F', 'Score 2-3'])
+  assert.equal(coverageView({ ...coverage, outcome: 'won', winningLeg: 'away', netResult: 2430 }).result, 'Résultat : Al Ain · gain net réel +2 430 F')
+  assert.equal(coverageView(null), null)
+})
+
+test('coverageStatisticsRows formats each coverage kind', () => {
+  const rows = coverageStatisticsRows({ coverage: { toutes: { proposed: 3, played: 1, won: 1, noGoal: 1, outsideList: 1, pending: 0, successRatePercent: 33.3, net: -7715, roiPercent: -25.7, netPlayed: 2285 } } })
+
+  assert.deepEqual(rows.map((row) => row.key), ['toutes', 'prochain_but', 'scores_mi_temps', 'scores_fin'])
+  assert.deepEqual(rows[0], { key: 'toutes', label: 'Toutes', proposed: 3, played: 1, results: '1 gagnée(s) · 1 aucun but · 1 hors liste', pending: 0, rate: '33,3 %', net: '−7 715 F', roi: '-25,7 %', netPlayed: '+2 285 F' })
 })

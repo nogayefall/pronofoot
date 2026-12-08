@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\Api\AdminDashboardController;
 use App\Http\Controllers\Admin\Api\AdminStatisticsController;
+use App\Http\Controllers\Admin\Api\CoverageController;
 use App\Http\Controllers\Admin\Api\OpportunityLogController;
 use App\Http\Controllers\Admin\Api\RuleProfileController;
 use App\Http\Controllers\Admin\Api\SettingsController;
@@ -48,6 +49,7 @@ Route::middleware(['auth', EnsureAdministrator::class])->group(function () {
         Route::patch('/journal/{opportunityLog}/outcome', [OpportunityLogController::class, 'updateOutcome'])->name('journal.outcome');
         Route::patch('/alert-options/{alertOption}', [OpportunityLogController::class, 'updateOption'])->name('alert-options.update');
         Route::get('/statistics', AdminStatisticsController::class)->name('statistics');
+        Route::patch('/coverages/{betCoverage}', [CoverageController::class, 'update'])->name('coverages.update');
     });
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 });

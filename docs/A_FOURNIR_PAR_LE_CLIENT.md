@@ -24,6 +24,13 @@ Ces points ne sont plus à fournir : vitalité (barème, bornes incluses, minimu
   - T_P prend le total le plus haut des scores ≤ 8.00 : à la pause du 30 novembre, le pari central demandait souvent 2 buts de plus, à une cote de 1.80 à 1.90 (environ une chance sur deux). Est-ce bien le « plancher » voulu ?
   - Le Plancher+ ne tient pas compte des lignes posées par le Plancher : le même Over peut arriver deux fois, une par module.
 
+- **Couverture du prochain but (8 décembre 2026)** : points ouverts du document v2, appliqués provisoirement.
+  1. Mode par défaut : équilibré ; pondéré (70 % sur l'équipe choisie) en option. Le document propose « pondéré à 55 % de confiance et plus » : pas automatique, à confirmer.
+  2. Arrondi : 50 F (réglable).
+  3. Fin de match : F121-D déclenchée, ou buts marqués = plafond Plancher+ − 1 (proposition du document).
+  4. Mi-temps : 0-0 et total Plancher+ de 1 ou 2 ; pas de couverture à partir de 3.
+  5. Résultat final d'Al Hilal – Al Ain : à envoyer pour le journal.
+  - Mise minimale du Smart Money Manager (5 000 F) : sans objet tant que le budget est saisi par l'admin.
 - **Profil V11.9 v6.1 (7 décembre 2026)** :
   - Alerte forte (55 % et plus) : le neutre gagne 91,9 % (173 options), contre 86,7 % toutes tranches, avec une cote moyenne de 1,11. Le ciblé gagne 51,7 % (151), comme partout ailleurs. Le niveau ne rend donc pas le ciblé plus sûr. Détail dans `DECISIONS_ANNEXE_PHASE1.md`.
   - Gain du ciblé : depuis le 8 décembre 2026, la cote du marché « prochain but » est relevée à chaque alerte ciblée (+15 à +40 requêtes par jour pour 10 matchs). Le gain réel s'affiche dans Statistiques ; les alertes antérieures n'ont pas cette cote.

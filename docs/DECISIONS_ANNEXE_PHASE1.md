@@ -85,6 +85,57 @@ Autres points à confirmer :
 - **Tendance après un but** : voir la section « Gestion des cotes après un but (complément 4) ». La baisse mécanique de −26 % constatée en réel (2-0 de 9.60 avant le but à 7.10 après) ne compte plus : seules les cotes prises après le but servent.
 - **Journal « pas de scan » (à confirmer)** : une seule ligne quand un match passe en « pas de scan » (écart supérieur à 2.00), et une autre quand il en sort ; rien entre les deux.
 
+## Couverture du prochain but (8 décembre 2026)
+
+Source : `docs/PRONOFOOT_Quoi_coder_Couverture_prochain_but_v2.pdf` (règles du client du 7 décembre).
+
+**Ce que c'est.** Un budget réparti sur plusieurs issues en même temps. Ce n'est pas un pari sûr : si aucune case ne gagne (aucun but, score hors liste), tout le budget est perdu. L'application n'écrit jamais « sûr » ni « garanti », et affiche toujours la ligne « perte si aucune case ne gagne ».
+
+**Formules.** Les fonctions du document sont dans `AppRulesCoverage` : `calculerCouverture`, `scoresPourTotal`, `couvertureScores`.
+- Les arrondis suivent ceux de Python (au pair le plus proche), pour retrouver les chiffres exacts du document.
+- Les quatre exemples sont reproduits en tests au franc près :
+  - Al Hilal – Al Ain : 7 800 / 2 200, +2 285 / +2 430 ;
+  - Anderlecht : 6 650 / 3 350, +16 600 ;
+  - Chicago : 5 350 / 4 650, score final hors liste ;
+  - Huesca : 5 800 / 4 200, +13 200 / +13 100.
+
+**Quand une couverture est proposée.**
+
+| Type | Condition | Cases |
+|---|---|---|
+| Prochain but (cas normal) | Alerte ciblée, et marché « prochain but » disponible | Équipe désignée (A) et autre équipe (B). « Pas de but » est affiché pour le risque. Sans marché : pas de couverture, pas de repli sur le score exact. |
+| Scores, mi-temps 0-0 | Scan Plancher+ de la pause, score 0-0, total N du Plancher+ entre 1 et 2 (`coverage.halftime_max_total`) | Scores exacts ≤ 8.00 de total N, au moins 2 |
+| Scores, fin de match | Alerte F121-D, ou buts marqués = plafond Plancher+ − 1 | Scores exacts ≤ 8.00 du total buts + 1, au moins 2. Une seule couverture par match et par total. |
+
+**Lecture du marché.** Une seule requête `odds/live?fixture=ID`, la même que pour la cote « prochain but », lit les cotes équipe 1, équipe 2 et « Pas de but ».
+
+**Réglages.**
+
+| Paramètre | Valeur | Statut |
+|---|---|---|
+| `coverage.enabled` | 1 | |
+| `coverage.budget` | 10 000 F | saisi par l'admin |
+| `coverage.rounding` | 50 F | provisoire, point ouvert 2 |
+| `coverage.mode` | `equilibre` (`pondere` en option) | provisoire, point ouvert 1 |
+| `coverage.weighted_share` | 0,70 | provisoire |
+| `coverage.halftime_max_total` | 2 | provisoire, point ouvert 4 |
+| `coverage.end_of_match_enabled` | 1 | provisoire, point ouvert 3 |
+
+**Résultat**, à la fin du match :
+
+| Type | Règle |
+|---|---|
+| Prochain but | D'après l'option ciblée de l'alerte (automatique ou corrigée) : gagnée → case de l'équipe désignée ; perdue avec un but ensuite → case de l'autre équipe ; perdue sans but → « aucun but » |
+| Scores | Score final dans une case → cette case, sinon « score hors liste » |
+
+Gain net réel : mise × cote − budget si une case gagne, −budget sinon, 0 si le match est annulé.
+
+**Affichage.**
+- Cockpit : un bloc sous l'alerte ciblée, et une section « Couvertures proposées » pour la mi-temps et le plafond.
+- Journal : mode, cotes, mises, minute, résultat et gain net réel.
+- Statistiques : section « Couverture » par type.
+- Boutons Joué / Ignoré, avec confirmation avant « Joué ». Aucun portefeuille : le Compte Trader est en Phase 2.
+
 ## Cote « prochain but » du pari ciblé (8 décembre 2026)
 
 Le client confirme que la cote affichée sur une alerte ciblée était celle du **score exact** suivant, et non celle du marché « prochain but » de l'équipe.

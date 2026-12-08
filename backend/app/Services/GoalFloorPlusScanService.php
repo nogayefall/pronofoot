@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SendAlertNotification;
 use App\Models\AlertOption;
+use App\Models\BetCoverage;
 use App\Models\MatchSnapshot;
 use App\Models\OpportunityLog;
 use App\Models\RuleProfile;
@@ -139,7 +140,7 @@ final class GoalFloorPlusScanService
             'notified' => $notify,
         ];
 
-        return DB::transaction(function () use ($trackedMatch, $snapshot, $profile, $kind, $details, $proposal, $notify, $now, $footballMatch, $module, $result, $home, $away, $context): array {
+        return DB::transaction(function () use ($trackedMatch, $snapshot, $profile, $kind, $details, $proposal, $notify, $now, $footballMatch, $module, $result, $home, $away, $context, $oddsMatch): array {
             TrackedMatch::query()->whereKey($trackedMatch->id)->lockForUpdate()->firstOrFail();
             $log = OpportunityLog::query()->create([
                 'tracked_match_id' => $trackedMatch->id,
@@ -171,6 +172,9 @@ final class GoalFloorPlusScanService
             }
             $trackedMatch->forceFill(['plancher_plus' => $state])->save();
 
+            // Couverture, exception 1 (document v2) : 0-0 à la pause, le Plancher+ voit 1 à 2 buts → scores de ce total.
+            $coverage = $this->halftimeCoverage($trackedMatch, $log, $snapshot, $kind, $home, $away, $result['n'], $oddsMatch, $footballMatch, $module->scoreOddsLimit);
+
             if ($proposal === null) {
                 return ['log' => $log, 'alert' => false];
             }
@@ -191,12 +195,31 @@ final class GoalFloorPlusScanService
                 'decision' => 'unset',
                 'outcome' => 'pending',
             ]);
+            $coverage?->forceFill(['alert_id' => $alert->id])->save();
             if ($notify) {
                 DB::afterCommit(fn () => SendAlertNotification::dispatch($alert->id));
             }
 
             return ['log' => $log, 'alert' => true];
         });
+    }
+
+    private function halftimeCoverage(TrackedMatch $trackedMatch, OpportunityLog $log, MatchSnapshot $snapshot, string $kind, int $home, int $away, mixed $total, ?OddsMatch $oddsMatch, FootballMatch $footballMatch, float $scoreOddsLimit): ?BetCoverage
+    {
+        if ($kind !== 'pause' || $home + $away !== 0 || ! is_int($total) || $total < 1 || $oddsMatch === null) {
+            return null;
+        }
+
+        try {
+            $coverages = app(CoverageService::class);
+            if ($total > $coverages->settings()['halftimeMaxTotal']) {
+                return null;
+            }
+
+            return $coverages->forScores('scores_mi_temps', $trackedMatch, $log, null, $snapshot, $oddsMatch->exactScoreOdds, $total, $home, $away, $footballMatch->minute ?? 45, $scoreOddsLimit);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

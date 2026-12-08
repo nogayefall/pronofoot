@@ -112,7 +112,35 @@ function AlertFigure({ label, value, accent = false }) {
  * par option (ciblée, neutre…) au même format. Les options viennent de la base (cotes, minute) ; le texte du message
  * Telegram ne sert qu'aux libellés et n'est jamais affiché tel quel.
  */
-export function AlertCard({ alert, parsed, boxes, rules, strong, competition, ruleTitle, countdown }) {
+/**
+ * Bloc « couverture » (document v2) : une ligne par case (cote, mise, gain net si elle gagne), la ligne « perte si
+ * aucune case ne gagne » toujours visible, le seuil d’équilibre, le résultat réel une fois le match fini, et les boutons
+ * Joué / Ignoré (confirmation avant « Joué »). PronoFoot ne mise rien.
+ */
+export function CoverageBlock({ view, decision, busy, onDecision }) {
+  if (!view) return null
+
+  return (
+    <section className="coverage-block" aria-label={view.title}>
+      <div className="coverage-head"><strong>{view.title}</strong><span className="coverage-meta">{[view.context, view.mode, `budget ${view.budget}`].filter(Boolean).join(' · ')}</span></div>
+      <table className="coverage-table">
+        <thead><tr><th scope="col">Case</th><th scope="col">Cote</th><th scope="col">Mise</th><th scope="col">Gain net si elle gagne</th></tr></thead>
+        <tbody>{view.legs.map((leg) => <tr key={leg.key}><th scope="row">{leg.label}</th><td className="num">{leg.odds}</td><td className="num">{leg.stake}</td><td className="num">{leg.net}</td></tr>)}</tbody>
+      </table>
+      <p className="coverage-loss">{view.lossLine}</p>
+      <p className="coverage-threshold">{view.threshold} Ce n’est pas un pari sans risque.</p>
+      {view.result && <p className="coverage-result">{view.result}</p>}
+      {onDecision && (
+        <div className="coverage-actions" role="group" aria-label="Décision sur la couverture">
+          <button className={`button button-compact ${decision === 'played' ? 'button-primary' : 'button-secondary'}`} type="button" disabled={busy} aria-pressed={decision === 'played'} onClick={() => { if (decision === 'played' || window.confirm(`Marquer la couverture comme jouée (${view.budget}) ? PronoFoot ne place aucun pari.`)) onDecision(decision === 'played' ? 'unset' : 'played') }}>Joué</button>
+          <button className={`button button-compact ${decision === 'ignored' ? 'button-primary' : 'button-ghost'}`} type="button" disabled={busy} aria-pressed={decision === 'ignored'} onClick={() => onDecision(decision === 'ignored' ? 'unset' : 'ignored')}>Ignoré</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function AlertCard({ alert, parsed, boxes, rules, strong, competition, ruleTitle, countdown, coverage, busy, onCoverageDecision }) {
   const level = parsed?.level ?? 'other'
   const minute = alert.minute ?? parsed?.minute ?? null
   const score = alert.score ?? parsed?.score ?? null
@@ -142,6 +170,7 @@ export function AlertCard({ alert, parsed, boxes, rules, strong, competition, ru
       ))}</ul>}
       {alert.withheldNote && <p className="alert-note">Pari ciblé retiré : {alert.withheldNote}</p>}
       {parsed?.vitalityNote && <p className="alert-note">{parsed.vitalityNote}</p>}
+      {coverage && <CoverageBlock view={coverage} decision={alert.coverage?.decision} busy={busy} onDecision={onCoverageDecision ? (decision) => onCoverageDecision(alert.coverage.id, decision) : null} />}
       <p className="alert-meta">
         {alert.expiresAt ? <>Expire dans <span className="num">{countdown}</span></> : 'Valable jusqu’à la fin du match'}
         {alert.channel && <> · {alert.channel === 'telegram' ? 'Telegram' : alert.channel === 'log' ? 'journal' : alert.channel}{alert.status === 'queued' ? ' (en file)' : ''}{alert.fallbackUsed ? ' · repli' : ''}</>}

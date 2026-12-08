@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Alert extends Model
 {
@@ -33,6 +34,14 @@ class Alert extends Model
     public function opportunityLog(): BelongsTo
     {
         return $this->belongsTo(OpportunityLog::class);
+    }
+
+    /**
+     * Couverture proposée avec cette alerte (document v2), s’il y en a une.
+     */
+    public function coverage(): HasOne
+    {
+        return $this->hasOne(BetCoverage::class);
     }
 
     public function options(): HasMany

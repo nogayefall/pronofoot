@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\SendAlertNotification;
 use App\Models\Alert;
+use App\Models\BetCoverage;
 use App\Models\OpportunityLog;
 use App\Models\RuleProfile;
 use App\Models\Setting;
@@ -119,6 +120,11 @@ class GoalFloorPlusScanTest extends TestCase
         $this->assertSame(['depart', 'pause'], $this->logs()->get()->map(fn ($log) => $log->plancher['scan'])->all());
         $this->assertSame([2, 1], [$this->requests('bet=25'), $this->requests('bet=58')], 'Départ et pause : 2 passages ; Totaux d’équipe au départ seulement.');
         $this->assertSame(2, $match->fresh()->plancher_plus['reference']);
+
+        // Couverture, exception 1 (document v2) : 0-0 à la pause, N = 2 → 2-0 à 7.00 et 1-1 à 8.00, budget 10 000.
+        $coverage = BetCoverage::query()->sole();
+        $this->assertSame(['scores_mi_temps', 2, '0-0'], [$coverage->kind, $coverage->total, "{$coverage->home_score}-{$coverage->away_score}"]);
+        $this->assertSame(['2-0' => 5350, '1-1' => 4650], collect($coverage->legs)->pluck('stake', 'key')->all());
     }
 
     public function test_follow_up_when_enabled_never_posts_a_line_twice_and_keeps_the_ceiling(): void

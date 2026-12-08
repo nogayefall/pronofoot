@@ -56,6 +56,14 @@ class OpportunityLog extends Model
         return $this->belongsTo(RuleProfile::class);
     }
 
+    /**
+     * Couverture proposée à ce relevé (alerte ciblée, F121-D, Plancher+ de la pause, plafond), s’il y en a une.
+     */
+    public function coverage(): HasOne
+    {
+        return $this->hasOne(BetCoverage::class);
+    }
+
     public function alert(): HasOne
     {
         return $this->hasOne(Alert::class);

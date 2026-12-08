@@ -107,6 +107,13 @@ final class SettingsController extends Controller
         'radar.very_strong_percent' => '30',
         'radar.step_percent' => '1',
         'radar.hot_odds_interval_seconds' => '30',
+        'coverage.enabled' => '1',
+        'coverage.budget' => '10000',
+        'coverage.rounding' => '50',
+        'coverage.mode' => 'equilibre',
+        'coverage.weighted_share' => '0.70',
+        'coverage.halftime_max_total' => '2',
+        'coverage.end_of_match_enabled' => '1',
     ];
 
     public function index(): JsonResponse
@@ -250,6 +257,10 @@ final class SettingsController extends Controller
             throw new InvalidArgumentException('La valeur ne peut pas dépasser 100.');
         }
 
+        if ($setting->key === 'coverage.weighted_share' && ($number <= 0 || $number >= 1)) {
+            throw new InvalidArgumentException('La part de l’équipe choisie est comprise entre 0 et 1 (exclus), par exemple 0.70.');
+        }
+
         return $number;
     }
 
@@ -271,6 +282,10 @@ final class SettingsController extends Controller
 
         if ($setting->key === 'results.bet_validity' && ! in_array($value, ['match', 'alert'], true)) {
             throw new InvalidArgumentException('La validité du pari doit être « match » (fin du match) ou « alert » (durée de l’alerte).');
+        }
+
+        if ($setting->key === 'coverage.mode' && ! in_array($value, ['equilibre', 'pondere'], true)) {
+            throw new InvalidArgumentException('Le mode de couverture est « equilibre » ou « pondere ».');
         }
 
         if ($setting->key === 'plancher_plus.bet_line' && ! in_array($value, ['central', 'prudent'], true)) {

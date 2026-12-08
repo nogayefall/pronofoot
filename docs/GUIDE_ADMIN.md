@@ -142,6 +142,8 @@ PronoFoot vérifie toujours dans cet ordre et s’arrête à la première condit
 - **neutre + ciblé** (30 à 55 %) ;
 - **alerte forte** (55 % et plus).
 
+**Couverture.** Sous une alerte ciblée, le cockpit propose de répartir le budget réglé (10 000 F par défaut) entre les deux équipes, selon les cotes du marché « prochain but ». Il affiche le gain net si l’une ou l’autre marque, et toujours la **perte si aucun but n’arrive**. À la mi-temps 0-0 et en fin de match, la couverture porte sur des scores exacts (section « Couvertures proposées »). Ce n’est jamais un pari sans risque. Les boutons **Joué** et **Ignoré** notent votre décision ; PronoFoot ne mise rien. Le Journal et les Statistiques donnent le résultat et le gain net réel.
+
 **Cote du pari ciblé.** Une option ciblée affiche deux cotes :
 
 - la **cote prochain but** de l’équipe, celle du pari ;

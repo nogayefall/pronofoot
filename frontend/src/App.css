@@ -2404,3 +2404,76 @@ body.drawer-open {
   color: var(--muted);
   font-style: italic;
 }
+
+/* ---------- Couverture (document v2) ---------- */
+
+.coverage-block {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--high);
+  border-radius: var(--radius-field);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.coverage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.coverage-head strong {
+  color: var(--text);
+}
+
+.coverage-meta {
+  color: var(--muted);
+}
+
+.coverage-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.coverage-table th,
+.coverage-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.coverage-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.coverage-table td.num {
+  text-align: right;
+}
+
+.coverage-loss {
+  margin: 0;
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.coverage-threshold,
+.coverage-result {
+  margin: 0;
+}
+
+.coverage-result {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.coverage-actions {
+  display: flex;
+  gap: 8px;
+}

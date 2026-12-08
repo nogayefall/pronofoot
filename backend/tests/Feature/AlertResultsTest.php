@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Alert;
 use App\Models\AlertOption;
+use App\Models\BetCoverage;
 use App\Models\MatchSnapshot;
 use App\Models\OpportunityLog;
 use App\Models\RuleProfile;
@@ -11,6 +12,7 @@ use App\Models\Setting;
 use App\Models\TrackedMatch;
 use App\Models\User;
 use App\Rules\RuleConfiguration;
+use App\Services\CoverageService;
 use App\Services\ScanService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,6 +102,39 @@ class AlertResultsTest extends TestCase
         $targeted->forceFill(['outcome' => 'won', 'outcome_source' => 'auto'])->save();
         $gain = $this->getJson(route('admin.api.statistics'))->assertOk()->json('targetedRealGain.toutes');
         $this->assertEquals([1, 1, 2.05, 3.1, 1.05, 105], [$gain['withNextGoalOdds'], $gain['settledWithOdds'], $gain['averageNextGoalOdds'], $gain['averageExactScoreOdds'], $gain['netUnits'], $gain['roiPercent']]);
+    }
+
+    public function test_a_targeted_alert_proposes_a_next_goal_coverage_shown_decided_and_settled(): void
+    {
+        // Marché « prochain but » : Sénégal 2.05, Soudan 2.40, Pas de but 6.50 ; budget 10 000, mode équilibré.
+        $this->nextGoalMarket = true;
+        $match = $this->match();
+        $before = CarbonImmutable::now()->subMinutes(3);
+        $match->snapshots()->create(['minute' => 60, 'home_score' => 1, 'away_score' => 1, 'exact_score_odds' => ['1-1' => 3.19, '2-1' => 3.10, '1-2' => 10.0], 'statistics' => [], 'odds_captured_at' => $before, 'captured_at' => $before]);
+        $this->live = ['2H', 'Second Half', 62, 1, 1];
+
+        app(ScanService::class)->runOnce(forceRefresh: true);
+
+        $coverage = BetCoverage::query()->sole();
+        $this->assertSame(['prochain_but', 'equilibre', 10000, 6.5], [$coverage->kind, $coverage->mode, $coverage->budget, $coverage->no_goal_odds]);
+        $this->assertSame([['home', 'Sénégal', 2.05, 5400, 1070, true], ['away', 'Soudan', 2.4, 4600, 1040, false]], array_map(fn (array $leg): array => array_values($leg), $coverage->legs));
+        $this->assertSame(1, $this->countSent('/odds/live?fixture=901'), 'Équipe 1, équipe 2 et « Pas de but » dans la même requête.');
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $card = $this->getJson(route('admin.api.dashboard'))->assertOk()->json('activeAlerts.0.coverage');
+        $this->assertSame([-10000, 15, 90], [$card['lossIfNone'], $card['noGoalPercent'], $card['thresholdPercent']]);
+        $this->patchJson(route('admin.api.coverages.update', $coverage), ['decision' => 'played'])->assertOk()->assertJsonPath('coverage.decision', 'played');
+        $this->patchJson(route('admin.api.coverages.update', $coverage), ['decision' => 'garanti'])->assertStatus(422);
+
+        // Fin du match : le Soudan marque le but suivant (option ciblée perdue, un but de plus) → case Soudan, +1 040.
+        Alert::query()->sole()->options->firstWhere('type', 'targeted')->forceFill(['outcome' => 'lost', 'outcome_source' => 'auto'])->save();
+        app(CoverageService::class)->settleMatch($match, false, ['home' => 1, 'away' => 2, 'minute' => 90]);
+        $this->assertSame(['won', 'away', 1040], [$coverage->fresh()->outcome, $coverage->fresh()->winning_leg, $coverage->fresh()->net_result]);
+
+        $journal = $this->getJson(route('admin.api.journal.index'))->json('data.0.coverage');
+        $this->assertSame(['Prochain but', 'away', 1040, 'played'], [$journal['kindLabel'], $journal['winningLeg'], $journal['netResult'], $journal['decision']]);
+        $stats = $this->getJson(route('admin.api.statistics'))->json('coverage.prochain_but');
+        $this->assertSame([1, 1, 1, 0, 1040, 1040], [$stats['proposed'], $stats['played'], $stats['won'], $stats['noGoal'], $stats['net'], $stats['netPlayed']]);
     }
 
     public function test_the_scan_stores_the_automatic_confidence_score_with_the_evaluation(): void
@@ -404,6 +439,11 @@ class AlertResultsTest extends TestCase
     private function sent(string $path): bool
     {
         return Http::recorded()->contains(fn (array $pair): bool => str_contains($pair[0]->url(), $path));
+    }
+
+    private function countSent(string $path): int
+    {
+        return Http::recorded()->filter(fn (array $pair): bool => str_contains($pair[0]->url(), $path))->count();
     }
 
     private function fakeApi(): void

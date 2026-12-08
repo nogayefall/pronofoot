@@ -830,3 +830,78 @@ export function alertOptionBoxes(alert) {
 
   return boxes
 }
+
+/**
+ * Montant en FCFA : espaces entre milliers, signe facultatif (« +2 285 F », « −10 000 F »).
+ */
+export function coverageMoney(amount, signed = false) {
+  if (amount === null || amount === undefined || !Number.isFinite(Number(amount))) return '—'
+  const value = Math.round(Number(amount))
+  const digits = String(Math.abs(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+
+  return `${value < 0 ? '−' : signed && value > 0 ? '+' : ''}${digits} F`
+}
+
+const COVERAGE_RESULTS = { aucun_but: 'aucun but', hors_liste: 'score hors liste' }
+
+/**
+ * Bloc « couverture » (document v2) : une ligne par case (cote, mise, gain net si elle gagne), la ligne « perte si
+ * aucune case ne gagne » toujours présente, le seuil d’équilibre et, une fois le match fini, le résultat réel.
+ * Jamais « sûr » ni « garanti ».
+ */
+export function coverageView(coverage) {
+  if (!coverage) return null
+  const decimal = (value) => (value === null || value === undefined ? '—' : Number(value).toFixed(3).replace(/0$/, ''))
+  const legs = (coverage.legs ?? []).map((leg) => ({
+    key: leg.key,
+    label: coverage.kind === 'prochain_but' ? `${leg.label}${leg.chosen ? ' (équipe choisie)' : ''}` : `Score ${leg.label}`,
+    odds: decimal(leg.odds),
+    stake: coverageMoney(leg.stake),
+    net: coverageMoney(leg.netIfWins, true),
+  }))
+  const lossLine = coverage.kind === 'prochain_but'
+    ? `Pas de but${coverage.noGoalOdds ? ` (cote ${decimal(coverage.noGoalOdds)}, ~${coverage.noGoalPercent} %)` : ''} → perte de ${coverageMoney(Math.abs(coverage.lossIfNone))}`
+    : `Score final hors de ces cases → perte de ${coverageMoney(Math.abs(coverage.lossIfNone))}`
+  const settled = coverage.outcome !== 'pending'
+  const winner = coverage.winningLeg === null || coverage.winningLeg === undefined
+    ? null
+    : COVERAGE_RESULTS[coverage.winningLeg] ?? legs.find((leg) => leg.key === coverage.winningLeg)?.label ?? coverage.winningLeg
+
+  return {
+    title: `Couverture · ${coverage.kindLabel}${coverage.total ? ` (total ${coverage.total})` : ''}`,
+    mode: coverage.kind === 'prochain_but' ? (coverage.mode === 'pondere' ? 'mode pondéré' : 'mode équilibré') : 'un montant par score',
+    budget: coverageMoney(coverage.budget),
+    legs,
+    lossLine,
+    threshold: coverage.mode === 'pondere' && coverage.kind === 'prochain_but'
+      ? 'Mode pondéré : les deux gains sont différents.'
+      : `Seuil d’équilibre : une case doit gagner dans plus de ${coverage.thresholdPercent} % des cas.`,
+    result: !settled ? null : coverage.outcome === 'cancelled' ? 'Match annulé : mises rendues (0 F).' : `Résultat : ${winner} · gain net réel ${coverageMoney(coverage.netResult, true)}`,
+    context: [coverage.minute === null || coverage.minute === undefined ? null : `${coverage.minute}’`, coverage.score].filter(Boolean).join(' · '),
+  }
+}
+
+/**
+ * Statistiques des couvertures, par type : proposées, jouées, résultats, gain net réel (toutes les réglées et les jouées).
+ */
+export function coverageStatisticsRows(statistics) {
+  const percent = (value) => (value === null || value === undefined ? '—' : `${String(value).replace('.', ',')} %`)
+  const labels = { toutes: 'Toutes', prochain_but: 'Prochain but', scores_mi_temps: 'Scores, mi-temps 0-0', scores_fin: 'Scores, fin de match' }
+
+  return Object.entries(labels).map(([key, label]) => {
+    const block = statistics?.coverage?.[key] ?? {}
+
+    return {
+      key,
+      label,
+      proposed: block.proposed ?? 0,
+      played: block.played ?? 0,
+      results: `${block.won ?? 0} gagnée(s) · ${block.noGoal ?? 0} aucun but · ${block.outsideList ?? 0} hors liste`,
+      pending: block.pending ?? 0,
+      rate: percent(block.successRatePercent),
+      net: coverageMoney(block.net ?? 0, true),
+      roi: percent(block.roiPercent),
+      netPlayed: coverageMoney(block.netPlayed ?? 0, true),
+    }
+  })
+}
