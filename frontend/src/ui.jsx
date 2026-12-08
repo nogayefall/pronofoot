@@ -108,38 +108,40 @@ function AlertFigure({ label, value, accent = false }) {
 }
 
 /**
- * Carte d'une alerte active. Les valeurs viennent du message réel de l'alerte ; s'il ne suit pas
- * le format attendu, le texte brut est affiché.
+ * Carte d'une alerte active, toujours mise en forme : niveau, badge « Alerte forte », équipe et écart, puis un encadré
+ * par option (ciblée, neutre…) au même format. Les options viennent de la base (cotes, minute) ; le texte du message
+ * Telegram ne sert qu'aux libellés et n'est jamais affiché tel quel.
  */
-export function AlertCard({ alert, parsed, competition, ruleTitle, countdown }) {
-  if (!parsed) {
-    return (
-      <article className="alert-card alert-card-other">
-        <div className="alert-card-top"><Pill tone="other">Alerte</Pill></div>
-        <h3>{alert.match ?? 'Rencontre'}</h3>
-        <p className="alert-raw">{alert.message}</p>
-        <p className="alert-meta">Expire dans <span className="num">{countdown}</span></p>
-      </article>
-    )
-  }
-
-  const figures = parsed.target || parsed.suggestedScore
-    ? [['Score suggéré', parsed.suggestedScore ?? parsed.target, true], ['Cote', parsed.odds[0]?.value], ['Écart', parsed.gap]]
-    : [['Pari', parsed.bet, true], ...parsed.odds.slice(0, 2).map((odd) => [odd.label, odd.value])]
+export function AlertCard({ alert, parsed, boxes, rules, strong, competition, ruleTitle, countdown }) {
+  const level = parsed?.level ?? 'other'
+  const minute = alert.minute ?? parsed?.minute ?? null
+  const score = alert.score ?? parsed?.score ?? null
+  const figures = parsed?.target || parsed?.suggestedScore
+    ? [['Score suggéré', parsed.suggestedScore ?? parsed.target, true], ['Écart', parsed.gap], ['Confiance', alert.confidence === null || alert.confidence === undefined ? parsed.confidence : `${Math.round(alert.confidence)} %`]]
+    : parsed ? [['Pari', parsed.bet, true], ...parsed.odds.slice(0, 2).map((odd) => [odd.label, odd.value])] : []
 
   return (
-    <article className={`alert-card alert-card-${parsed.level}`}>
+    <article className={`alert-card alert-card-${level}${strong ? ' alert-card-strong' : ''}`}>
       <div className="alert-card-top">
-        <Pill tone={parsed.level}>{parsed.label}</Pill>
-        <span className="num alert-clock">{[parsed.minute === null ? null : `${parsed.minute}'`, parsed.score].filter(Boolean).join(' · ')}</span>
+        <Pill tone={level}>{parsed?.label ?? 'Alerte'}</Pill>
+        {strong && <span className="alert-strong-badge">Alerte forte{alert.confidence === null || alert.confidence === undefined ? '' : ` · ${Math.round(alert.confidence)} %`}</span>}
+        <span className="num alert-clock">{[minute === null ? null : `${minute}'`, score].filter(Boolean).join(' · ')}</span>
       </div>
-      <h3>{parsed.match}</h3>
-      <p className="alert-context">{[competition, ruleTitle].filter(Boolean).join(' · ')}</p>
-      <dl className="alert-figures">
+      <h3>{parsed?.match ?? alert.match ?? 'Rencontre'}</h3>
+      <p className="alert-context">{[competition, rules?.length > 1 ? `Règles : ${rules.join(' + ')}` : ruleTitle].filter(Boolean).join(' · ')}</p>
+      {figures.length > 0 && <dl className="alert-figures">
         {figures.map(([label, value, accent]) => <AlertFigure key={label} label={label} value={value} accent={accent} />)}
-      </dl>
-      {parsed.options.length > 0 && <ul className="alert-options" aria-label="Options proposées (aucune n’est jouée automatiquement)">{parsed.options.map((option) => <li key={option.label}><strong>{option.label}</strong> {option.text}</li>)}</ul>}
-      {parsed.vitalityNote && <p className="alert-note">{parsed.vitalityNote}</p>}
+      </dl>}
+      {boxes?.length > 0 && <ul className="alert-option-boxes" aria-label="Options proposées (aucune n’est jouée automatiquement)">{boxes.map((box) => (
+        <li key={box.key} className={`alert-option-box alert-option-${box.tone}`}>
+          <div className="alert-option-head"><span className="alert-option-kind">{box.kind}</span>{box.minute && <span className="num alert-option-minute">{box.minute}</span>}</div>
+          <strong>{box.title}</strong>
+          {box.odds.length > 0 && <dl className="alert-option-odds">{box.odds.map((odd) => <div key={odd.label}><dt>{odd.label}</dt><dd className="num">{odd.value}</dd></div>)}</dl>}
+          {box.note && <p className="alert-option-note">{box.note}</p>}
+        </li>
+      ))}</ul>}
+      {alert.withheldNote && <p className="alert-note">Pari ciblé retiré : {alert.withheldNote}</p>}
+      {parsed?.vitalityNote && <p className="alert-note">{parsed.vitalityNote}</p>}
       <p className="alert-meta">
         {alert.expiresAt ? <>Expire dans <span className="num">{countdown}</span></> : 'Valable jusqu’à la fin du match'}
         {alert.channel && <> · {alert.channel === 'telegram' ? 'Telegram' : alert.channel === 'log' ? 'journal' : alert.channel}{alert.status === 'queued' ? ' (en file)' : ''}{alert.fallbackUsed ? ' · repli' : ''}</>}

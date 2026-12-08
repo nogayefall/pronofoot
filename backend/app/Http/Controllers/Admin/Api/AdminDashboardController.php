@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Admin\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
+use App\Models\AlertOption;
 use App\Models\Setting;
 use App\Models\TrackedMatch;
+use App\Rules\ConfidenceTier;
+use App\Services\ScanSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
@@ -40,15 +43,23 @@ final class AdminDashboardController extends Controller
                 ];
             });
 
+        $settings = app(ScanSettings::class)->all();
+        $threshold = fn (string $key, float $default): float => is_numeric($settings[$key] ?? null) ? (float) $settings[$key] : $default;
+        $tierThresholds = [$threshold('rules.neutral_min_confidence', 20.0), $threshold('rules.targeted_min_confidence', 30.0), $threshold('rules.strong_alert_min_confidence', 55.0)];
         $alerts = Alert::query()
             ->whereIn('status', ['queued', 'sent'])
             ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', $now))
-            ->with('opportunityLog.trackedMatch')
+            ->with(['opportunityLog.trackedMatch', 'opportunityLog.matchSnapshot', 'options'])
             ->orderBy('expires_at')
             ->get()
-            ->map(function (Alert $alert): array {
-                $match = $alert->opportunityLog?->trackedMatch;
+            ->map(function (Alert $alert) use ($tierThresholds): array {
+                $log = $alert->opportunityLog;
+                $match = $log?->trackedMatch;
+                $snapshot = $log?->matchSnapshot;
+                $confidence = is_array($log?->confidence) ? $log->confidence : null;
+                $score = is_numeric($confidence['score'] ?? null) ? (float) $confidence['score'] : null;
 
+                // Données structurées de la carte (le texte Telegram reste dans message, il n’est plus affiché tel quel).
                 return [
                     'id' => $alert->id,
                     'message' => $alert->message,
@@ -56,7 +67,30 @@ final class AdminDashboardController extends Controller
                     'channel' => $alert->channel,
                     'fallbackUsed' => $alert->fallback_used,
                     'expiresAt' => $alert->expires_at?->toIso8601String(),
+                    'createdAt' => $alert->created_at?->toIso8601String(),
                     'match' => $match === null ? null : "{$match->home_team} - {$match->away_team}",
+                    'matchId' => $match?->id,
+                    'homeTeam' => $match?->home_team,
+                    'awayTeam' => $match?->away_team,
+                    'rule' => $log?->rule_id,
+                    'selection' => $log?->selection,
+                    'minute' => $snapshot?->minute,
+                    'score' => $snapshot === null || $snapshot->home_score === null ? null : "{$snapshot->home_score}-{$snapshot->away_score}",
+                    'confidence' => $score,
+                    'confidenceTier' => is_string($confidence['tier'] ?? null) ? $confidence['tier'] : ($score === null ? null : ConfidenceTier::of($score, ...$tierThresholds)),
+                    'options' => $alert->options->map(fn (AlertOption $option): array => [
+                        'id' => $option->id,
+                        'type' => $option->type,
+                        'label' => $option->label,
+                        'side' => $option->side,
+                        'line' => $option->line,
+                        'scoreKey' => $option->score_key,
+                        'odds' => $option->odds,
+                        'nextGoalOdds' => $option->next_goal_odds,
+                    ])->values(),
+                    // Pari neutre retiré par le scan (ligne déjà posée ou acquise, cote absente) : motif du Journal.
+                    'neutralNote' => preg_match('/Pari neutre (Over \d+(?:\.\d+)?) non affiché : (.+?)\.(?:\s|$)/u', (string) $log?->reason, $note) === 1 ? "{$note[1]} non proposé : {$note[2]}" : null,
+                    'withheldNote' => preg_match('/Pari ciblé retiré : (.+?)\.(?:\s|$)/u', (string) $log?->reason, $withheld) === 1 ? $withheld[1] : null,
                 ];
             });
 

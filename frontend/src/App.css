@@ -2308,3 +2308,99 @@ body.drawer-open {
 .plancher-bets li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .plancher .nowrap { white-space: nowrap; }
 .plancher-note { color: var(--muted, inherit); font-size: 0.8125rem; }
+
+/* ---------- Carte d’alerte : badge « Alerte forte » et encadrés d’options (v6.1) ---------- */
+
+.alert-card-strong {
+  border-color: var(--critical-line);
+}
+
+.alert-strong-badge {
+  padding: 3px 10px;
+  border: 1px solid var(--critical-line);
+  border-radius: var(--radius-pill);
+  background: var(--critical-bg);
+  color: var(--critical);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.alert-option-boxes {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-option-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--radius-field);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.alert-option-targeted {
+  border-left-color: var(--accent);
+}
+
+.alert-option-neutral {
+  border-left-color: var(--violet);
+}
+
+.alert-option-other {
+  border-left-color: var(--high);
+}
+
+.alert-option-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.alert-option-box strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.alert-option-odds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.alert-option-odds div {
+  display: flex;
+  gap: 6px;
+}
+
+.alert-option-odds dt {
+  color: var(--muted);
+}
+
+.alert-option-odds dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.alert-option-note {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}

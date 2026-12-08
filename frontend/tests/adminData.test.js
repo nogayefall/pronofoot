@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS, targetedRealGainRows } from '../src/adminData.js'
+import { createRuleTestPayload, parseCorrectScoreOdds, teamStatisticsRows, journalDecisionLabel, parseAlertMessage, trackedMatchDecision, quotaSummary, elapsedLabel, matchStatusLabel, unavailableReason, availableMatchesView, leagueFilters, leagueFilterCounts, leagueFilterFromUrl, effectiveLeagueFilter, leagueChosenInUrl, scanModeLabel, upcomingMatchesView, statisticsOptionRows, confidenceSummary, plancherSummary, plancherPlusSummary, goalFloorComparisonColumns, apiRequestRows, sourceRate, confidenceStatisticsRows, radarGroupRows, radarSignalRows, CONFIDENCE_TIERS, targetedRealGainRows, alertCards, alertOptionBoxes } from '../src/adminData.js'
 
 test('parseCorrectScoreOdds reads decimal comma and dot formats', () => {
   assert.deepEqual(parseCorrectScoreOdds('0-0 = 7,50\n1-0 : 8.60\n0-1 = 9,80'), {
@@ -467,4 +467,37 @@ test('targetedRealGainRows shows the real gain of the targeted bet by confidence
   assert.deepEqual(rows[0], { key: 'toutes', label: 'Toutes les tranches', options: 10, withOdds: 4, settled: 3, rate: '50 %', nextGoalOdds: '2,05', exactScoreOdds: '4,81', net: '+0,15', roi: '+5,0 %' })
   assert.deepEqual([rows[5].label, rows[5].net, rows[5].roi], ['55 % et plus (alerte forte)', '-1,00', '-100,0 %'])
   assert.deepEqual([rows[1].options, rows[1].net, rows[1].nextGoalOdds], [0, '—', '—'])
+})
+
+test('parseAlertMessage reads a strong alert whose first line is the ALERTE FORTE banner', () => {
+  const parsed = parseAlertMessage('>>> ALERTE FORTE · confiance 57 % (seuil 55 %) <<<\nALERTE CRITIQUE · valable jusqu’à 21:23\nSevilla - Malaga  2-1  48\'\nProchain but : Sevilla\nCote suggérée (3-1) : 3.75 | Écart : -0.33\nRègle : F162-Bis | Confiance : 57 % · niveau : alerte forte')
+
+  assert.equal(parsed.strong, true)
+  assert.deepEqual([parsed.level, parsed.label, parsed.match, parsed.score, parsed.minute, parsed.target], ['critical', 'Alerte Critique', 'Sevilla - Malaga', '2-1', 48, 'Sevilla'])
+  assert.equal(parseAlertMessage('ALERTE HAUTE · valable jusqu’à 21:00\nA - B  0-0  20\'').strong, false)
+})
+
+test('alertCards merges the alerts of one match and one team into a single card', () => {
+  const base = { message: 'ALERTE CRITIQUE · valable jusqu’à 21:22\nSevilla - Malaga  2-1  47\'', matchId: 195, selection: 'home', options: [] }
+  const cards = alertCards([
+    { ...base, id: 1458, rule: 'F121-E1', createdAt: '2026-12-07T21:07:50Z', confidenceTier: 'neutre_cible' },
+    { ...base, id: 1459, rule: 'F162-Bis', createdAt: '2026-12-07T21:08:52Z', confidenceTier: 'alerte_forte', message: '>>> ALERTE FORTE · confiance 57 % (seuil 55 %) <<<\n' + base.message },
+    { ...base, id: 1460, rule: 'Plancher', selection: null, createdAt: '2026-12-07T21:20:42Z', message: 'PLANCHER · scan de la 60e\nSevilla - Malaga  3-1  60\'' },
+  ])
+
+  assert.equal(cards.length, 2)
+  assert.deepEqual([cards[0].alert.id, cards[0].rules, cards[0].strong, cards[0].parsed.level], [1459, ['F162-Bis', 'F121-E1'], true, 'critical'])
+  assert.equal(cards[1].alert.id, 1460)
+})
+
+test('alertOptionBoxes formats targeted and neutral options alike and explains a missing neutral bet', () => {
+  const alert = { minute: 48, homeTeam: 'Sevilla', awayTeam: 'Malaga', neutralNote: 'Over 3.5 non proposé : cote non disponible', options: [{ id: 1, type: 'targeted', side: 'home', scoreKey: '3-1', odds: 3.75, nextGoalOdds: 1.727 }] }
+  const boxes = alertOptionBoxes(alert)
+
+  assert.deepEqual(boxes[0], { key: 1, kind: 'Ciblée', tone: 'targeted', title: 'Prochain but Sevilla', odds: [{ label: 'Cote prochain but', value: '1.73' }, { label: 'Cote du score 3-1', value: '3.75' }], minute: '48’', note: null })
+  assert.deepEqual([boxes[1].kind, boxes[1].tone, boxes[1].note, boxes[1].minute], ['Neutre', 'neutral', 'Over 3.5 non proposé : cote non disponible', '48’'])
+
+  const both = alertOptionBoxes({ ...alert, options: [...alert.options, { id: 2, type: 'neutral', line: 'Over 3.5', odds: 1.125 }] })
+  assert.equal(both.length, 2)
+  assert.deepEqual([both[1].title, both[1].odds], ['Un but de plus · Over 3.5', [{ label: 'Cote', value: '1.13' }]])
 })

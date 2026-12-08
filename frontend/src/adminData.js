@@ -216,7 +216,10 @@ function parseDecimal(value) {
  * Retourne null si le message ne suit pas ce format : l'interface affiche alors le texte brut.
  */
 export function parseAlertMessage(message) {
-  const lines = String(message ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  let lines = String(message ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  // Profil v6.1 : l’alerte forte ajoute une première ligne « >>> ALERTE FORTE · confiance … <<< » avant le titre.
+  const strong = Boolean(lines[0]?.startsWith('>>>') && lines[0].includes('ALERTE FORTE'))
+  if (strong) lines = lines.slice(1)
   if (lines.length < 2) return null
 
   const [titleLine, matchLine, ...rest] = lines
@@ -243,6 +246,7 @@ export function parseAlertMessage(message) {
     confidence: null,
     vitalityNote: null,
     options: [],
+    strong,
   }
 
   for (const line of rest) {
@@ -742,4 +746,87 @@ export function targetedRealGainRows(statistics) {
       roi: block.roiPercent === null || block.roiPercent === undefined ? '—' : `${block.roiPercent > 0 ? '+' : ''}${decimal(block.roiPercent, 1)} %`,
     }
   })
+}
+
+const ALERT_OPTION_KINDS = {
+  targeted: 'Ciblée',
+  neutral: 'Neutre',
+  over45: 'Over (F121-D)',
+  halftime_over05: 'Mi-temps',
+  plancher_central: 'Plancher central',
+  plancher_prudent: 'Plancher prudent',
+  plancher_plus_central: 'Plancher+ central',
+  plancher_plus_prudent: 'Plancher+ prudent',
+}
+
+/**
+ * Cartes du tableau de bord : une carte par match et par équipe désignée (les alertes de plusieurs règles sur la même
+ * équipe, à quelques secondes d’écart, sont réunies : la plus récente est affichée, les règles sont listées). Les alertes
+ * sans équipe (neutre, Plancher, mi-temps) gardent une carte chacune.
+ */
+export function alertCards(alerts) {
+  const groups = new Map()
+  for (const alert of alerts ?? []) {
+    const team = alert.selection === 'home' || alert.selection === 'away'
+    const key = team && alert.matchId ? `${alert.matchId}-${alert.selection}` : `alerte-${alert.id}`
+    const group = groups.get(key) ?? { key, alerts: [] }
+    group.alerts.push(alert)
+    groups.set(key, group)
+  }
+
+  return [...groups.values()].map((group) => {
+    const sorted = [...group.alerts].sort((left, right) => String(right.createdAt ?? '').localeCompare(String(left.createdAt ?? '')) || right.id - left.id)
+    const alert = sorted[0]
+    const parsed = parseAlertMessage(alert.message)
+
+    return {
+      key: group.key,
+      alert,
+      parsed,
+      rules: [...new Set(sorted.map((item) => item.rule).filter(Boolean))],
+      strong: alert.confidenceTier === 'alerte_forte' || parsed?.strong === true,
+    }
+  })
+}
+
+/**
+ * Encadrés des options d’une alerte, tous au même format : type, pari, cotes, minute. Une alerte ciblée sans option
+ * neutre affiche quand même l’encadré neutre, avec le motif (ligne déjà proposée, cote absente).
+ */
+export function alertOptionBoxes(alert) {
+  const decimal = (value) => (value === null || value === undefined ? null : Number(value).toFixed(2))
+  const minute = alert?.minute === null || alert?.minute === undefined ? null : `${alert.minute}’`
+  const team = (side) => (side === 'home' ? alert.homeTeam : side === 'away' ? alert.awayTeam : null)
+  const boxes = (alert?.options ?? []).map((option) => {
+    if (option.type === 'targeted') {
+      return {
+        key: option.id,
+        kind: ALERT_OPTION_KINDS.targeted,
+        tone: 'targeted',
+        title: `Prochain but ${team(option.side) ?? 'de l’équipe désignée'}`,
+        odds: [
+          { label: 'Cote prochain but', value: decimal(option.nextGoalOdds) ?? 'n.c.' },
+          { label: `Cote du score ${option.scoreKey ?? ''}`.trim(), value: decimal(option.odds) ?? 'n.c.' },
+        ],
+        minute,
+        note: null,
+      }
+    }
+
+    return {
+      key: option.id,
+      kind: ALERT_OPTION_KINDS[option.type] ?? option.label,
+      tone: option.type === 'neutral' ? 'neutral' : 'other',
+      title: option.type === 'neutral' ? `Un but de plus · ${option.line ?? ''}`.trim() : option.line ?? option.label,
+      odds: [{ label: 'Cote', value: decimal(option.odds) ?? 'non disponible' }],
+      minute,
+      note: null,
+    }
+  })
+
+  if (boxes.some((box) => box.tone === 'targeted') && !boxes.some((box) => box.tone === 'neutral')) {
+    boxes.push({ key: 'neutre-absent', kind: ALERT_OPTION_KINDS.neutral, tone: 'neutral', title: 'Un but de plus', odds: [], minute, note: alert.neutralNote ?? 'non proposé avec cette alerte' })
+  }
+
+  return boxes
 }
